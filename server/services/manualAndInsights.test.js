@@ -22,7 +22,31 @@ describe("Backend manual action helper", () => {
         assert.equal(res.error, null);
         assert.equal(res.taskId, "task123");
         assert.equal(res.durationMinutes, null);
+        assert.equal(res.note, "");
         assert.equal(res.completedAt.toISOString(), "2026-10-10T12:00:00.000Z");
+    });
+
+    it("accepts optional trimmed note and treats whitespace-only note as empty", () => {
+        const withNote = parseManualActionPayload({
+            taskId: "task123",
+            note: "  Finished the React component I was stuck on.  "
+        });
+        assert.equal(withNote.error, null);
+        assert.equal(withNote.note, "Finished the React component I was stuck on.");
+
+        const blankNote = parseManualActionPayload({
+            category: "Fitness",
+            title: "Morning Walk",
+            note: "   \n  "
+        });
+        assert.equal(blankNote.error, null);
+        assert.equal(blankNote.note, "");
+
+        const longNote = parseManualActionPayload({
+            taskId: "task123",
+            note: "a".repeat(1200)
+        });
+        assert.equal(longNote.note.length, 1000);
     });
 
     it("accepts new task name under existing category with optional duration", () => {
@@ -163,33 +187,48 @@ describe("Unified Activity & Insights Analytics (SHIFT vs Manual)", () => {
                 source: "manual",
                 status: "completed",
                 actualMinutes: 20,
+                note: "  Finished the React component I was stuck on.  ",
                 completedAt: "2026-10-12T12:00:00Z",
                 taskId: { title: "Morning Walk", category: "Fitness", estimatedTime: 20 }
             },
             {
                 _id: "a2",
-                // legacy record missing `source`
+                // legacy record missing `source` and `note`
                 status: "completed",
                 feedback: "better",
                 actualMinutes: 45,
                 completedAt: "2026-10-12T15:00:00Z",
                 sessionId: { mood: "good", energy: "high", availableTime: 60, isPlus: false },
                 taskId: { title: "Practice React", category: "CS", estimatedTime: 60 }
+            },
+            {
+                _id: "a3",
+                source: "manual",
+                status: "completed",
+                actualMinutes: 15,
+                note: "   ",
+                completedAt: "2026-10-12T18:00:00Z",
+                taskId: { title: "Evening Stretch", category: "Fitness", estimatedTime: 15 }
             }
         ];
 
         const unified = toUnifiedActivities(actions, []);
         const manual = unified.find((u) => u.id === "a1");
         const shift = unified.find((u) => u.id === "a2");
+        const blankNoteManual = unified.find((u) => u.id === "a3");
 
         assert.equal(manual.source, "manual");
         assert.equal(manual.minutes, 20);
         assert.equal(manual.session, null);
         assert.equal(manual.feedback, null);
+        assert.equal(manual.note, "Finished the React component I was stuck on.");
+
+        assert.equal(blankNoteManual.note, "");
 
         assert.equal(shift.source, "recommended");
         assert.equal(shift.minutes, 45);
         assert.equal(shift.feedback, "better");
+        assert.equal(shift.note, "");
         assert.deepEqual(shift.session, {
             mood: "good",
             energy: "high",
@@ -336,6 +375,7 @@ describe("Unified Activity & Insights Analytics (SHIFT vs Manual)", () => {
                     source: "manual",
                     status: "completed",
                     actualMinutes: 25,
+                    note: "Felt energized after laps",
                     completedAt: "2026-10-14T12:00:00Z",
                     taskId: { _id: "t1", title: "Swim", category: "Fitness" }
                 }
@@ -353,5 +393,9 @@ describe("Unified Activity & Insights Analytics (SHIFT vs Manual)", () => {
         assert.deepEqual(d.trendPoints, []);
         assert.deepEqual(d.categories, [{ label: "Fitness", value: 1 }]);
         assert.deepEqual(d.categoryMinutes, [{ label: "Fitness", value: 25 }]);
+        assert.equal(d.notes.length, 1);
+        assert.equal(d.notes[0].note, "Felt energized after laps");
+        assert.equal(d.notes[0].source, "manual");
+        assert.equal(d.notes[0].category, "Fitness");
     });
 });

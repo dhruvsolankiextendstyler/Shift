@@ -33,7 +33,7 @@ export function toUnifiedActivities(actions = [], activities = []) {
             status: a.status,
             feedback: a.feedback || null,
             session: sessionObj,
-            note: a.note || "",
+            note: typeof a.note === "string" ? a.note.trim() : "",
             date,
             action: a
         };

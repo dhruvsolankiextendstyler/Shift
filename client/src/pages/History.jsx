@@ -174,6 +174,7 @@ function History({ active = true }) {
     const [newTaskTitle, setNewTaskTitle] = useState("");
     const [addDuration, setAddDuration] = useState("");
     const [addDate, setAddDate] = useState(todayKey);
+    const [addNote, setAddNote] = useState("");
     const [addSaving, setAddSaving] = useState(false);
     const [addError, setAddError] = useState("");
 
@@ -219,6 +220,7 @@ function History({ active = true }) {
         setSelectedTaskChoice("");
         setNewTaskTitle("");
         setAddDuration("");
+        setAddNote("");
         setAddError("");
         setAddingTask(true);
         reload({ silent: true });
@@ -229,6 +231,7 @@ function History({ active = true }) {
         setSelectedTaskChoice("");
         setNewTaskTitle("");
         setAddDuration("");
+        setAddNote("");
         setAddError("");
     };
 
@@ -275,11 +278,13 @@ function History({ active = true }) {
                           category: addCategory,
                           title: newTaskTitle.trim(),
                           actualMinutes: parsedMinutes,
+                          note: addNote.trim(),
                           completedAt
                       }
                     : {
                           taskId: selectedTaskChoice,
                           actualMinutes: parsedMinutes,
+                          note: addNote.trim(),
                           completedAt
                       };
 
@@ -473,6 +478,8 @@ function History({ active = true }) {
                     setAddDuration={setAddDuration}
                     addDate={addDate}
                     setAddDate={setAddDate}
+                    addNote={addNote}
+                    setAddNote={setAddNote}
                     maxDate={todayKey}
                     canSubmit={formValidation.isValid}
                     addSaving={addSaving}
@@ -690,9 +697,14 @@ function History({ active = true }) {
                                                 </div>
                                             )}
                                             {e.note && (
-                                                <p className="cal-item-note">
-                                                    {e.note}
-                                                </p>
+                                                <div className="cal-item-note-wrap">
+                                                    <span className="cal-item-note-label">
+                                                        Note
+                                                    </span>
+                                                    <p className="cal-item-note">
+                                                        {e.note}
+                                                    </p>
+                                                </div>
                                             )}
                                             {e.kind === "task" &&
                                                 e.status === "started" && (
@@ -752,6 +764,8 @@ function History({ active = true }) {
                 setAddDuration={setAddDuration}
                 addDate={addDate}
                 setAddDate={setAddDate}
+                addNote={addNote}
+                setAddNote={setAddNote}
                 maxDate={todayKey}
                 canSubmit={formValidation.isValid}
                 addSaving={addSaving}
@@ -780,6 +794,8 @@ function AddTaskModal({
     setAddDuration,
     addDate,
     setAddDate,
+    addNote,
+    setAddNote,
     maxDate,
     canSubmit,
     addSaving,
@@ -893,6 +909,22 @@ function AddTaskModal({
                             />
                         </div>
                     )}
+
+                    {/* Optional Note (after Task selection / creation) */}
+                    <div className="input-group">
+                        <label htmlFor="manual-note-input">
+                            Note (optional)
+                        </label>
+                        <textarea
+                            id="manual-note-input"
+                            rows={3}
+                            maxLength={1000}
+                            placeholder="Add a note about this task..."
+                            value={addNote}
+                            disabled={!hasCategory}
+                            onChange={(e) => setAddNote(e.target.value)}
+                        />
+                    </div>
 
                     {/* Optional duration & date completed (locked until category chosen) */}
                     <div className="form-row manual-meta-row">

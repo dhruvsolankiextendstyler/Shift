@@ -116,6 +116,7 @@ router.post("/manual", async (req, res) => {
             source: "manual",
             status: "completed",
             feedback: null,
+            note: parsed.note,
             startedAt: parsed.completedAt,
             completedAt: parsed.completedAt,
             actualMinutes: parsed.durationMinutes

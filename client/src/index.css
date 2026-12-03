@@ -1331,13 +1331,15 @@ select:focus-visible {
 }
 
 .input-group input,
-.input-group select {
+.input-group select,
+.input-group textarea {
     width: 100%;
     background: var(--bg);
     border: 1px solid var(--border-strong);
     border-radius: 9px;
     padding: 13px 14px;
     color: var(--text);
+    font: inherit;
     outline: none;
     transition: border-color var(--dur) var(--ease-out),
         box-shadow var(--dur) var(--ease-out),
@@ -1345,13 +1347,21 @@ select:focus-visible {
         transform var(--dur) var(--ease-spring);
 }
 
+.input-group textarea {
+    min-height: 80px;
+    resize: vertical;
+    line-height: 1.45;
+}
+
 .input-group input:hover,
-.input-group select:hover {
+.input-group select:hover,
+.input-group textarea:hover {
     border-color: var(--border-hover);
 }
 
 .input-group input:focus,
-.input-group select:focus {
+.input-group select:focus,
+.input-group textarea:focus {
     border-color: var(--accent);
     background: var(--surface);
     box-shadow: 0 0 0 3px rgba(245, 245, 245, 0.12),
@@ -1383,12 +1393,14 @@ select:focus-visible {
     margin: 0;
 }
 
-.input-group input::placeholder {
+.input-group input::placeholder,
+.input-group textarea::placeholder {
     color: var(--text-dim);
     transition: opacity var(--dur) var(--ease-out);
 }
 
-.input-group input:focus::placeholder {
+.input-group input:focus::placeholder,
+.input-group textarea:focus::placeholder {
     opacity: 0.5;
 }
 
@@ -1453,7 +1465,8 @@ select:focus-visible {
 }
 
 .select.disabled .select-trigger,
-.input-group input:disabled {
+.input-group input:disabled,
+.input-group textarea:disabled {
     opacity: 0.52;
     cursor: not-allowed;
     background: var(--surface);
@@ -1461,7 +1474,8 @@ select:focus-visible {
 }
 
 .select.disabled .select-trigger:hover,
-.input-group input:disabled:hover {
+.input-group input:disabled:hover,
+.input-group textarea:disabled:hover {
     border-color: var(--border);
 }
 
@@ -2116,11 +2130,31 @@ select:focus-visible {
     color: var(--text-muted);
 }
 
+.cal-item-note-wrap {
+    margin-top: var(--space-2);
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    border: 1px solid var(--border);
+}
+
+.cal-item-note-label {
+    display: block;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    margin-bottom: 3px;
+}
+
 .cal-item-note {
-    margin: var(--space-1) 0 0;
+    margin: 0;
     font-size: var(--text-sm);
     color: var(--text-muted);
+    line-height: 1.45;
     white-space: pre-wrap;
+    word-break: break-word;
 }
 
 .cal-item-actions {

@@ -35,7 +35,8 @@ function parseManualActionPayload(body = {}) {
         priority,
         effort,
         type,
-        completedAt
+        completedAt,
+        note
     } = body;
 
     const resolvedAt = completedAt ? new Date(completedAt) : new Date();
@@ -60,6 +61,8 @@ function parseManualActionPayload(body = {}) {
     const trimmedCategory =
         typeof category === "string" ? category.trim() : "";
     const trimmedTitle = typeof title === "string" ? title.trim() : "";
+    const trimmedNote =
+        typeof note === "string" ? note.trim().slice(0, 1000) : "";
 
     if (!trimmedTaskId && (!trimmedTitle || !trimmedCategory)) {
         return {
@@ -73,6 +76,7 @@ function parseManualActionPayload(body = {}) {
         title: trimmedTitle,
         category: trimmedCategory,
         durationMinutes: parsedMinutes.value,
+        note: trimmedNote,
         priority: ["low", "medium", "high"].includes(priority)
             ? priority
             : "medium",

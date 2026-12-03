@@ -275,6 +275,21 @@ export function computeInsightsData({
         .sort((a, b) => b[1] - a[1])
         .map(([label, value]) => ({ label, value }));
 
+    // Contextual user notes preserved for future Insights analysis without
+    // altering any current numerical calculations.
+    const notes = unified
+        .filter((e) => e.kind === "task" && e.note)
+        .map((e) => ({
+            id: e.id,
+            title: e.title,
+            category: e.category,
+            source: e.source === "manual" ? "manual" : "shift",
+            status: e.status,
+            feedback: e.feedback,
+            note: e.note,
+            date: e.date
+        }));
+
     return {
         total,
         completed,
@@ -311,6 +326,7 @@ export function computeInsightsData({
         categoryStreaks,
         overallStreak,
         trendPoints,
+        notes,
         readCount: activity.readCount || readCount,
         vocabCount: activity.vocabCount || vocabCount
     };
