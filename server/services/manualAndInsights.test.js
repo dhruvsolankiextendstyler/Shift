@@ -3,9 +3,10 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 
+const Module = require("node:module");
 const {
     escapeRegex,
-    parseOptionalMinutes,
+    parseRequiredMinutes,
     parseManualActionPayload,
     getManualTaskCompletionUpdate
 } = require("./manualActionHelper");
@@ -14,21 +15,23 @@ const loadClientModule = (relPath) =>
     import(pathToFileURL(path.join(__dirname, "../../client/src/services", relPath)).href);
 
 describe("Backend manual action helper", () => {
-    it("accepts existing taskId without priority, effort, type, or duration", () => {
+    it("accepts existing taskId with required duration without priority, effort, or type", () => {
         const res = parseManualActionPayload({
             taskId: "task123",
-            completedAt: "2026-10-10T12:00:00.000Z"
+            actualMinutes: 30,
+            completedAt: "2026-12-03T12:00:00.000Z"
         });
         assert.equal(res.error, null);
         assert.equal(res.taskId, "task123");
-        assert.equal(res.durationMinutes, null);
+        assert.equal(res.durationMinutes, 30);
         assert.equal(res.note, "");
-        assert.equal(res.completedAt.toISOString(), "2026-10-10T12:00:00.000Z");
+        assert.equal(res.completedAt.toISOString(), "2026-12-03T12:00:00.000Z");
     });
 
     it("accepts optional trimmed note and treats whitespace-only note as empty", () => {
         const withNote = parseManualActionPayload({
             taskId: "task123",
+            actualMinutes: 30,
             note: "  Finished the React component I was stuck on.  "
         });
         assert.equal(withNote.error, null);
@@ -37,6 +40,7 @@ describe("Backend manual action helper", () => {
         const blankNote = parseManualActionPayload({
             category: "Fitness",
             title: "Morning Walk",
+            actualMinutes: 20,
             note: "   \n  "
         });
         assert.equal(blankNote.error, null);
@@ -44,20 +48,18 @@ describe("Backend manual action helper", () => {
 
         const longNote = parseManualActionPayload({
             taskId: "task123",
+            actualMinutes: 25,
             note: "a".repeat(1200)
         });
         assert.equal(longNote.note.length, 1000);
     });
 
-    it("accepts new task name under existing category with optional duration", () => {
+    it("requires time spent and accepts new task name under existing category", () => {
         const withoutDuration = parseManualActionPayload({
             category: "Fitness",
             title: "Morning Walk"
         });
-        assert.equal(withoutDuration.error, null);
-        assert.equal(withoutDuration.category, "Fitness");
-        assert.equal(withoutDuration.title, "Morning Walk");
-        assert.equal(withoutDuration.durationMinutes, null);
+        assert.equal(withoutDuration.error, "Time spent in minutes is required.");
 
         const withDuration = parseManualActionPayload({
             category: "Fitness",
@@ -65,16 +67,19 @@ describe("Backend manual action helper", () => {
             actualMinutes: 20
         });
         assert.equal(withDuration.error, null);
+        assert.equal(withDuration.category, "Fitness");
+        assert.equal(withDuration.title, "Morning Walk");
         assert.equal(withDuration.durationMinutes, 20);
     });
 
     it("rejects missing taskId when title or category is absent, and rejects invalid durations", () => {
-        assert.ok(parseManualActionPayload({ category: "Fitness" }).error);
-        assert.ok(parseManualActionPayload({ title: "Walk" }).error);
-        assert.ok(parseOptionalMinutes(0).error);
-        assert.ok(parseOptionalMinutes(-10).error);
-        assert.ok(parseOptionalMinutes(1500).error);
-        assert.ok(parseOptionalMinutes("abc").error);
+        assert.ok(parseManualActionPayload({ category: "Fitness", actualMinutes: 20 }).error);
+        assert.ok(parseManualActionPayload({ title: "Walk", actualMinutes: 20 }).error);
+        assert.ok(parseRequiredMinutes("").error);
+        assert.ok(parseRequiredMinutes(0).error);
+        assert.ok(parseRequiredMinutes(-10).error);
+        assert.ok(parseRequiredMinutes(1500).error);
+        assert.ok(parseRequiredMinutes("abc").error);
     });
 
     it("updates existing tasks appropriately without duplicating", () => {
@@ -132,48 +137,322 @@ describe("History Add Completed Task form logic", () => {
         assert.deepEqual(getTasksForCategory(sampleTasks, ""), []);
     });
 
-    it("enforces progressive Category -> Task -> Submit validation rules", async () => {
+    it("enforces progressive Category -> Task -> Time -> Date validation rules", async () => {
         const { validateManualTaskForm, NEW_TASK_OPTION_VALUE } = await loadClientModule("manualTaskForm.js");
 
-        // No category -> invalid
-        assert.equal(
-            validateManualTaskForm({ category: "", selectedTaskChoice: "1", newTaskTitle: "", durationMinutes: "" }).isValid,
-            false
-        );
+        // Test 4: Missing category -> validation error
+        const missingCat = validateManualTaskForm({
+            category: "",
+            selectedTaskChoice: "1",
+            newTaskTitle: "",
+            durationMinutes: "30",
+            completedDate: "2026-12-03"
+        });
+        assert.equal(missingCat.isValid, false);
+        assert.match(missingCat.error, /category/i);
 
-        // Category selected, no task -> invalid
-        assert.equal(
-            validateManualTaskForm({ category: "Fitness", selectedTaskChoice: "", newTaskTitle: "", durationMinutes: "" }).isValid,
-            false
-        );
+        // Test 5: Missing task -> validation error
+        const missingTask = validateManualTaskForm({
+            category: "Run",
+            selectedTaskChoice: "",
+            newTaskTitle: "",
+            durationMinutes: "30",
+            completedDate: "2026-12-03"
+        });
+        assert.equal(missingTask.isValid, false);
+        assert.match(missingTask.error, /task/i);
 
-        // Category + existing task -> valid
+        // Test 6: Missing time -> validation error
+        const missingTime = validateManualTaskForm({
+            category: "Run",
+            selectedTaskChoice: "1",
+            newTaskTitle: "",
+            durationMinutes: "",
+            completedDate: "2026-12-03"
+        });
+        assert.equal(missingTime.isValid, false);
+        assert.match(missingTime.error, /time/i);
+
+        // Category + existing task + valid time + date -> valid
         assert.equal(
-            validateManualTaskForm({ category: "Fitness", selectedTaskChoice: "1", newTaskTitle: "", durationMinutes: "30" }).isValid,
+            validateManualTaskForm({
+                category: "Run",
+                selectedTaskChoice: "1",
+                newTaskTitle: "",
+                durationMinutes: "30",
+                completedDate: "2026-12-03"
+            }).isValid,
             true
         );
 
         // + Add New Task with blank name -> invalid
         assert.equal(
-            validateManualTaskForm({ category: "Fitness", selectedTaskChoice: NEW_TASK_OPTION_VALUE, newTaskTitle: "   ", durationMinutes: "" }).isValid,
+            validateManualTaskForm({
+                category: "Run",
+                selectedTaskChoice: NEW_TASK_OPTION_VALUE,
+                newTaskTitle: "   ",
+                durationMinutes: "20",
+                completedDate: "2026-12-03"
+            }).isValid,
             false
         );
 
-        // + Add New Task with valid name (and optional duration omitted or provided) -> valid
+        // + Add New Task with valid name & time -> valid
         assert.equal(
-            validateManualTaskForm({ category: "Fitness", selectedTaskChoice: NEW_TASK_OPTION_VALUE, newTaskTitle: "Morning Walk", durationMinutes: "" }).isValid,
-            true
-        );
-        assert.equal(
-            validateManualTaskForm({ category: "Fitness", selectedTaskChoice: NEW_TASK_OPTION_VALUE, newTaskTitle: "Morning Walk", durationMinutes: "20" }).isValid,
+            validateManualTaskForm({
+                category: "Run",
+                selectedTaskChoice: NEW_TASK_OPTION_VALUE,
+                newTaskTitle: "Morning Walk",
+                durationMinutes: "20",
+                completedDate: "2026-12-03"
+            }).isValid,
             true
         );
 
         // Invalid duration -> invalid
         assert.equal(
-            validateManualTaskForm({ category: "Fitness", selectedTaskChoice: "1", newTaskTitle: "", durationMinutes: "0" }).isValid,
+            validateManualTaskForm({
+                category: "Run",
+                selectedTaskChoice: "1",
+                newTaskTitle: "",
+                durationMinutes: "0",
+                completedDate: "2026-12-03"
+            }).isValid,
             false
         );
+    });
+});
+
+describe("End-to-end Add Completed Task route + UI payload flow", () => {
+    function createRouteHarness(initialTasks = []) {
+        const tasksDb = initialTasks.map((t) => ({ ...t }));
+        const actionsDb = [];
+        const routes = {};
+
+        const mockExpress = {
+            Router() {
+                return {
+                    post(p, fn) { routes[`POST ${p}`] = fn; },
+                    put(p, fn) { routes[`PUT ${p}`] = fn; },
+                    get(p, fn) { routes[`GET ${p}`] = fn; }
+                };
+            }
+        };
+
+        const matchesFilter = (doc, query) => {
+            for (const [k, v] of Object.entries(query)) {
+                if (k === "status" && v && v.$ne) {
+                    if (doc.status === v.$ne) return false;
+                } else if (v instanceof RegExp) {
+                    if (!v.test(String(doc[k] || ""))) return false;
+                } else if (doc[k] !== v) {
+                    return false;
+                }
+            }
+            return true;
+        };
+
+        const TaskModel = {
+            async findOne(query) {
+                return tasksDb.find((t) => matchesFilter(t, query)) || null;
+            },
+            async findByIdAndUpdate(id, update) {
+                const doc = tasksDb.find((t) => t._id === id);
+                if (!doc) return null;
+                if (update.$inc) {
+                    for (const [k, val] of Object.entries(update.$inc)) {
+                        doc[k] = (doc[k] || 0) + val;
+                    }
+                } else {
+                    Object.assign(doc, update);
+                }
+                return { ...doc };
+            },
+            async create(data) {
+                const doc = { _id: `task_${tasksDb.length + 1}`, ...data };
+                tasksDb.push(doc);
+                return { ...doc };
+            }
+        };
+
+        const ActionModel = {
+            async create(data) {
+                const doc = { _id: `action_${actionsDb.length + 1}`, ...data };
+                actionsDb.push(doc);
+                return { ...doc };
+            },
+            findById(id) {
+                const doc = actionsDb.find((a) => a._id === id) || null;
+                return {
+                    async populate() {
+                        if (!doc) return null;
+                        const task = tasksDb.find((t) => t._id === doc.taskId) || null;
+                        return { ...doc, taskId: task };
+                    }
+                };
+            },
+            find(query) {
+                const list = actionsDb.filter((a) => matchesFilter(a, query));
+                return {
+                    populate() { return this; },
+                    sort() {
+                        return Promise.resolve(
+                            list.map((doc) => ({
+                                ...doc,
+                                taskId: tasksDb.find((t) => t._id === doc.taskId) || null
+                            }))
+                        );
+                    }
+                };
+            }
+        };
+
+        const originalLoad = Module._load;
+        const routePath = path.resolve(__dirname, "../routes/actionRoutes.js");
+        delete require.cache[routePath];
+
+        Module._load = function (request, parent, isMain) {
+            if (request === "express") return mockExpress;
+            if (request === "../models/Task") return TaskModel;
+            if (request === "../models/Action") return ActionModel;
+            if (request === "../models/Session") return {};
+            return originalLoad.call(this, request, parent, isMain);
+        };
+
+        try {
+            require(routePath);
+        } finally {
+            Module._load = originalLoad;
+        }
+
+        async function invoke(methodKey, body) {
+            let statusCode = 200;
+            let jsonBody = null;
+            const res = {
+                status(code) {
+                    statusCode = code;
+                    return this;
+                },
+                json(payload) {
+                    jsonBody = payload;
+                    return this;
+                }
+            };
+            await routes[methodKey]({ userId: "user_1", body }, res);
+            return { statusCode, body: jsonBody };
+        }
+
+        return { invoke, tasksDb, actionsDb };
+    }
+
+    it("Test 1 & Test 2: records existing Run task with note (9km) and without note and renders in History", async () => {
+        const {
+            validateManualTaskForm,
+            buildManualActionPayload
+        } = await loadClientModule("manualTaskForm.js");
+        const { toUnifiedActivities } = await loadClientModule("unifiedActivity.js");
+
+        const existingTasks = [
+            { _id: "run_task_1", user: "user_1", title: "Run", category: "Run", estimatedTime: 30, type: "permanent", status: "active", completionCount: 0 }
+        ];
+        const harness = createRouteHarness(existingTasks);
+
+        // Exact failing screenshot scenario:
+        // Category: Run, Task: Run, Note: 9km, Time Spent: 30, Date Completed: 2026-12-03
+        const form1 = {
+            category: "Run",
+            selectedTaskChoice: "run_task_1",
+            tasksInCategory: existingTasks,
+            newTaskTitle: "",
+            durationMinutes: "30",
+            note: "9km",
+            completedDate: "2026-12-03"
+        };
+        assert.equal(validateManualTaskForm(form1).isValid, true);
+        const payload1 = buildManualActionPayload(form1);
+        const res1 = await harness.invoke("POST /manual", payload1);
+
+        assert.equal(res1.statusCode, 201);
+        assert.equal(res1.body.source, "manual");
+        assert.equal(res1.body.status, "completed");
+        assert.equal(res1.body.actualMinutes, 30);
+        assert.equal(res1.body.note, "9km");
+        assert.equal(res1.body.taskId._id, "run_task_1");
+        assert.equal(harness.tasksDb.length, 1); // No duplicate Task created
+        assert.equal(harness.tasksDb[0].completionCount, 1);
+
+        // Test 2: Existing task without note
+        const form2 = {
+            category: "Run",
+            selectedTaskChoice: "run_task_1",
+            tasksInCategory: existingTasks,
+            newTaskTitle: "",
+            durationMinutes: "30",
+            note: "",
+            completedDate: "2026-12-03"
+        };
+        assert.equal(validateManualTaskForm(form2).isValid, true);
+        const res2 = await harness.invoke("POST /manual", buildManualActionPayload(form2));
+        assert.equal(res2.statusCode, 201);
+        assert.equal(res2.body.note, "");
+
+        // Verify History representation via GET /
+        const listRes = await harness.invoke("GET /", {});
+        const unified = toUnifiedActivities(listRes.body, []);
+        assert.equal(unified.length, 2);
+        const withNote = unified.find((u) => u.id === res1.body._id);
+        const withoutNote = unified.find((u) => u.id === res2.body._id);
+        assert.equal(withNote.title, "Run");
+        assert.equal(withNote.category, "Run");
+        assert.equal(withNote.minutes, 30);
+        assert.equal(withNote.note, "9km");
+        assert.equal(withNote.source, "manual");
+        assert.equal(withoutNote.note, "");
+    });
+
+    it("Test 3 & Test 6: creates a new task under existing category and rejects missing time on backend", async () => {
+        const {
+            validateManualTaskForm,
+            buildManualActionPayload,
+            NEW_TASK_OPTION_VALUE
+        } = await loadClientModule("manualTaskForm.js");
+
+        const existingTasks = [
+            { _id: "run_task_1", user: "user_1", title: "Run", category: "Run", estimatedTime: 30, type: "oneoff", status: "active" }
+        ];
+        const harness = createRouteHarness(existingTasks);
+
+        // Test 3: New task under existing category
+        const newForm = {
+            category: "Run",
+            selectedTaskChoice: NEW_TASK_OPTION_VALUE,
+            tasksInCategory: existingTasks,
+            newTaskTitle: "Hill Sprints",
+            durationMinutes: "25",
+            note: "8 intervals",
+            completedDate: "2026-12-03"
+        };
+        assert.equal(validateManualTaskForm(newForm).isValid, true);
+        const res3 = await harness.invoke("POST /manual", buildManualActionPayload(newForm));
+
+        assert.equal(res3.statusCode, 201);
+        assert.equal(res3.body.source, "manual");
+        assert.equal(res3.body.status, "completed");
+        assert.equal(res3.body.actualMinutes, 25);
+        assert.equal(res3.body.note, "8 intervals");
+        assert.equal(res3.body.taskId.title, "Hill Sprints");
+        assert.equal(res3.body.taskId.category, "Run");
+        assert.equal(harness.tasksDb.length, 2);
+
+        // Test 6: Missing time rejected by backend route
+        const badRes = await harness.invoke("POST /manual", {
+            taskId: "run_task_1",
+            category: "Run",
+            title: "Run",
+            note: "9km"
+        });
+        assert.equal(badRes.statusCode, 400);
+        assert.match(badRes.body.error, /time/i);
     });
 });
 

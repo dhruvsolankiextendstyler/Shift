@@ -15,7 +15,8 @@ import {
     NEW_TASK_OPTION_VALUE,
     extractTaskCategories,
     getTasksForCategory,
-    validateManualTaskForm
+    validateManualTaskForm,
+    buildManualActionPayload
 } from "../services/manualTaskForm";
 
 // History is a calendar of everything the user has done — task actions (from
@@ -207,9 +208,10 @@ function History({ active = true }) {
                 category: addCategory,
                 selectedTaskChoice,
                 newTaskTitle,
-                durationMinutes: addDuration
+                durationMinutes: addDuration,
+                completedDate: addDate
             }),
-        [addCategory, selectedTaskChoice, newTaskTitle, addDuration]
+        [addCategory, selectedTaskChoice, newTaskTitle, addDuration, addDate]
     );
 
     const openAddTask = () => {
@@ -264,29 +266,15 @@ function History({ active = true }) {
         setAddError("");
 
         try {
-            // Build an ISO timestamp at noon on the selected date so timezone
-            // shifts don't accidentally push it to the wrong calendar day.
-            const completedAt = new Date(`${addDate}T12:00:00`).toISOString();
-            const hasDuration = String(addDuration).trim() !== "";
-            const parsedMinutes = hasDuration
-                ? Math.round(Number(addDuration))
-                : null;
-
-            const payload =
-                selectedTaskChoice === NEW_TASK_OPTION_VALUE
-                    ? {
-                          category: addCategory,
-                          title: newTaskTitle.trim(),
-                          actualMinutes: parsedMinutes,
-                          note: addNote.trim(),
-                          completedAt
-                      }
-                    : {
-                          taskId: selectedTaskChoice,
-                          actualMinutes: parsedMinutes,
-                          note: addNote.trim(),
-                          completedAt
-                      };
+            const payload = buildManualActionPayload({
+                category: addCategory,
+                selectedTaskChoice,
+                tasksInCategory,
+                newTaskTitle,
+                durationMinutes: addDuration,
+                note: addNote,
+                completedDate: addDate
+            });
 
             const res = await apiFetch("/actions/manual", {
                 method: "POST",
@@ -302,6 +290,16 @@ function History({ active = true }) {
 
             setAddingTask(false);
             clearTasksCache();
+            if (addDate) {
+                setSelectedKey(addDate);
+                const parsedDate = new Date(`${addDate}T12:00:00`);
+                if (!Number.isNaN(parsedDate.getTime())) {
+                    setView({
+                        year: parsedDate.getFullYear(),
+                        month: parsedDate.getMonth()
+                    });
+                }
+            }
             await reload();
         } catch (err) {
             setAddError(err.message);
@@ -481,9 +479,11 @@ function History({ active = true }) {
                     addNote={addNote}
                     setAddNote={setAddNote}
                     maxDate={todayKey}
-                    canSubmit={formValidation.isValid}
                     addSaving={addSaving}
                     addError={addError || formValidation.durationError}
+                    onClearError={() => {
+                        if (addError) setAddError("");
+                    }}
                     onSave={saveManualTask}
                 />
             </div>
@@ -767,9 +767,11 @@ function History({ active = true }) {
                 addNote={addNote}
                 setAddNote={setAddNote}
                 maxDate={todayKey}
-                canSubmit={formValidation.isValid}
                 addSaving={addSaving}
                 addError={addError || formValidation.durationError}
+                onClearError={() => {
+                    if (addError) setAddError("");
+                }}
                 onSave={saveManualTask}
             />
 
@@ -797,9 +799,9 @@ function AddTaskModal({
     addNote,
     setAddNote,
     maxDate,
-    canSubmit,
     addSaving,
     addError,
+    onClearError,
     onSave
 }) {
     const hasCategory = Boolean(addCategory);
@@ -904,7 +906,10 @@ function AddTaskModal({
                                 id="manual-new-task-input"
                                 placeholder="e.g. Morning Walk"
                                 value={newTaskTitle}
-                                onChange={(e) => setNewTaskTitle(e.target.value)}
+                                onChange={(e) => {
+                                    onClearError();
+                                    setNewTaskTitle(e.target.value);
+                                }}
                                 autoFocus
                             />
                         </div>
@@ -926,7 +931,7 @@ function AddTaskModal({
                         />
                     </div>
 
-                    {/* Optional duration & date completed (locked until category chosen) */}
+                    {/* Time spent & date completed (locked until category chosen) */}
                     <div className="form-row manual-meta-row">
                         <div className="input-group">
                             <label htmlFor="manual-duration-input">
@@ -940,11 +945,14 @@ function AddTaskModal({
                                 placeholder={
                                     !hasCategory
                                         ? "Select category first"
-                                        : "Optional (e.g. 20)"
+                                        : "Minutes (e.g. 30)"
                                 }
                                 value={addDuration}
-                                disabled={!hasCategory || !selectedTaskChoice}
-                                onChange={(e) => setAddDuration(e.target.value)}
+                                disabled={!hasCategory}
+                                onChange={(e) => {
+                                    onClearError();
+                                    setAddDuration(e.target.value);
+                                }}
                             />
                         </div>
 
@@ -958,7 +966,10 @@ function AddTaskModal({
                                 value={addDate}
                                 max={maxDate}
                                 disabled={!hasCategory}
-                                onChange={(e) => setAddDate(e.target.value)}
+                                onChange={(e) => {
+                                    onClearError();
+                                    setAddDate(e.target.value);
+                                }}
                             />
                         </div>
                     </div>
@@ -968,7 +979,7 @@ function AddTaskModal({
                     <button
                         className="primary-button"
                         onClick={onSave}
-                        disabled={addSaving || !canSubmit}
+                        disabled={addSaving}
                         id="add-task-submit-btn"
                     >
                         {addSaving ? (

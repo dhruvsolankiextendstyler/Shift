@@ -48,47 +48,114 @@ export function getTasksForCategory(tasks = [], selectedCategory = "") {
     );
 }
 
-// Validates the progressive Category -> Task (-> New Task Name) -> Submit form.
+// Validates the progressive Category -> Task (-> New Task Name) -> Time -> Date flow.
+// Note is optional.
 export function validateManualTaskForm({
     category,
     selectedTaskChoice,
     newTaskTitle,
-    durationMinutes
+    durationMinutes,
+    completedDate
 }) {
     const hasCategory = typeof category === "string" && category.trim().length > 0;
     if (!hasCategory) {
-        return { isValid: false, error: "Select a category first.", durationError: "" };
+        return {
+            isValid: false,
+            error: "Please select a category.",
+            durationError: ""
+        };
     }
 
     const hasTaskChoice =
         typeof selectedTaskChoice === "string" && selectedTaskChoice.length > 0;
     if (!hasTaskChoice) {
-        return { isValid: false, error: "Select a task or add a new one.", durationError: "" };
+        return {
+            isValid: false,
+            error: "Please select a task or choose + Add New Task.",
+            durationError: ""
+        };
     }
 
     if (selectedTaskChoice === NEW_TASK_OPTION_VALUE) {
         const trimmedName =
             typeof newTaskTitle === "string" ? newTaskTitle.trim() : "";
         if (!trimmedName) {
-            return { isValid: false, error: "Enter a name for the new task.", durationError: "" };
-        }
-    }
-
-    if (
-        durationMinutes !== undefined &&
-        durationMinutes !== null &&
-        String(durationMinutes).trim() !== ""
-    ) {
-        const mins = Number(durationMinutes);
-        if (!Number.isFinite(mins) || mins < 1 || mins > 1440) {
-            const msg = "Duration must be between 1 and 1440 minutes.";
             return {
                 isValid: false,
-                error: msg,
-                durationError: msg
+                error: "Please enter a name for the new task.",
+                durationError: ""
             };
         }
     }
 
+    const rawDuration =
+        durationMinutes === undefined || durationMinutes === null
+            ? ""
+            : String(durationMinutes).trim();
+    if (!rawDuration) {
+        return {
+            isValid: false,
+            error: "Please enter time spent in minutes.",
+            durationError: ""
+        };
+    }
+
+    const mins = Number(rawDuration);
+    if (!Number.isFinite(mins) || mins < 1 || mins > 1440) {
+        const msg = "Time spent must be between 1 and 1440 minutes.";
+        return {
+            isValid: false,
+            error: msg,
+            durationError: msg
+        };
+    }
+
+    if (completedDate !== undefined && !String(completedDate || "").trim()) {
+        return {
+            isValid: false,
+            error: "Please select a completion date.",
+            durationError: ""
+        };
+    }
+
     return { isValid: true, error: "", durationError: "" };
+}
+
+// Builds the normalized request body for POST /api/actions/manual from the same
+// state used by the modal UI. Populates `taskId` for existing tasks while also
+// carrying `title`, `category`, and `estimatedTime` for full backend compatibility.
+export function buildManualActionPayload({
+    category,
+    selectedTaskChoice,
+    tasksInCategory = [],
+    newTaskTitle = "",
+    durationMinutes,
+    note = "",
+    completedDate
+}) {
+    const parsedMinutes = Math.round(Number(durationMinutes));
+    const trimmedNote = typeof note === "string" ? note.trim().slice(0, 1000) : "";
+    const completedAt = new Date(`${completedDate}T12:00:00`).toISOString();
+
+    if (selectedTaskChoice === NEW_TASK_OPTION_VALUE) {
+        return {
+            category: category.trim(),
+            title: newTaskTitle.trim(),
+            estimatedTime: parsedMinutes,
+            actualMinutes: parsedMinutes,
+            note: trimmedNote,
+            completedAt
+        };
+    }
+
+    const pickedTask = tasksInCategory.find((t) => t._id === selectedTaskChoice);
+    return {
+        taskId: selectedTaskChoice,
+        category: (pickedTask?.category || category || "").trim(),
+        title: (pickedTask?.title || "").trim(),
+        estimatedTime: parsedMinutes,
+        actualMinutes: parsedMinutes,
+        note: trimmedNote,
+        completedAt
+    };
 }

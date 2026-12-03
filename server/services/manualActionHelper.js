@@ -2,11 +2,10 @@ function escapeRegex(str) {
     return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-// Parse an optional duration input into a rounded positive integer of minutes,
-// or null when intentionally omitted. Throws/returns error for invalid values.
-function parseOptionalMinutes(rawValue) {
-    if (rawValue === undefined || rawValue === null || rawValue === "") {
-        return { value: null, error: null };
+// Parse a required duration input into a rounded positive integer of minutes.
+function parseRequiredMinutes(rawValue) {
+    if (rawValue === undefined || rawValue === null || String(rawValue).trim() === "") {
+        return { value: null, error: "Time spent in minutes is required." };
     }
 
     const num = Number(rawValue);
@@ -22,8 +21,8 @@ function parseOptionalMinutes(rawValue) {
 
 // Validates and normalizes the POST /api/actions/manual request body.
 // Supports:
-//   1. Selecting an existing task by taskId (with optional duration & completedAt)
-//   2. Creating/reusing a task by category + title (with optional duration & completedAt)
+//   1. Selecting an existing task by taskId (with required duration & optional note)
+//   2. Creating/reusing a task by category + title (with required duration & optional note)
 function parseManualActionPayload(body = {}) {
     const {
         taskId,
@@ -45,13 +44,13 @@ function parseManualActionPayload(body = {}) {
     }
 
     const rawDuration =
-        actualMinutes !== undefined
+        actualMinutes !== undefined && actualMinutes !== null && actualMinutes !== ""
             ? actualMinutes
-            : duration !== undefined
+            : duration !== undefined && duration !== null && duration !== ""
             ? duration
             : estimatedTime;
 
-    const parsedMinutes = parseOptionalMinutes(rawDuration);
+    const parsedMinutes = parseRequiredMinutes(rawDuration);
     if (parsedMinutes.error) {
         return { error: parsedMinutes.error };
     }
@@ -66,7 +65,7 @@ function parseManualActionPayload(body = {}) {
 
     if (!trimmedTaskId && (!trimmedTitle || !trimmedCategory)) {
         return {
-            error: "Select an existing task or provide a category and new task name."
+            error: "Please select an existing task or provide a category and new task name."
         };
     }
 
@@ -103,7 +102,8 @@ function getManualTaskCompletionUpdate(task) {
 
 module.exports = {
     escapeRegex,
-    parseOptionalMinutes,
+    parseOptionalMinutes: parseRequiredMinutes,
+    parseRequiredMinutes,
     parseManualActionPayload,
     getManualTaskCompletionUpdate
 };
