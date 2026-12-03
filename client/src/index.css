@@ -788,6 +788,69 @@ select:focus-visible {
     line-height: 1.6;
 }
 
+/* Now page — cinematic rotating quote hero */
+.hero.now-quote-hero {
+    margin-bottom: 44px;
+    padding: 4px 8px;
+}
+
+.now-quote-hero h1.now-quote {
+    font-family: "Bebas Neue", "Montserrat", sans-serif;
+    font-weight: 400;
+    font-size: clamp(46px, 6.6vw, 76px);
+    line-height: 0.96;
+    letter-spacing: 0.03em;
+    color: var(--accent);
+    max-width: 720px;
+    margin: 0 auto;
+    text-align: center;
+    overflow-wrap: break-word;
+    text-wrap: balance;
+    transition: opacity 0.22s var(--ease-out),
+        transform 0.22s var(--ease-out);
+}
+
+.now-quote-hero h1.now-quote.now-quote--medium {
+    font-size: clamp(36px, 5vw, 56px);
+    line-height: 1;
+    letter-spacing: 0.025em;
+}
+
+.now-quote-hero h1.now-quote.now-quote--long {
+    font-size: clamp(30px, 3.8vw, 44px);
+    line-height: 1.04;
+    letter-spacing: 0.02em;
+}
+
+.now-quote-hero h1.now-quote.is-exiting {
+    opacity: 0;
+    transform: translateY(-8px);
+}
+
+.now-quote-hero h1.now-quote.is-entering {
+    animation: quote-enter 0.32s var(--ease-out) both;
+}
+
+@keyframes quote-enter {
+    from {
+        opacity: 0;
+        transform: translateY(8px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .now-quote-hero h1.now-quote {
+        transition: none;
+    }
+    .now-quote-hero h1.now-quote.is-entering {
+        animation: none;
+    }
+}
+
 .checkin-section {
     margin-bottom: 32px;
 }
@@ -3676,6 +3739,29 @@ select:focus-visible {
 
     .hero h1 {
         letter-spacing: -1px;
+    }
+
+    .hero.now-quote-hero,
+    .embla__slide .hero.now-quote-hero {
+        margin-bottom: 26px;
+        padding: 0 2px;
+    }
+
+    .now-quote-hero h1.now-quote {
+        font-size: clamp(36px, 9.5vw, 50px);
+        line-height: 1;
+        letter-spacing: 0.025em;
+    }
+
+    .now-quote-hero h1.now-quote.now-quote--medium {
+        font-size: clamp(28px, 7.6vw, 40px);
+        line-height: 1.04;
+    }
+
+    .now-quote-hero h1.now-quote.now-quote--long {
+        font-size: clamp(24px, 6.2vw, 32px);
+        line-height: 1.08;
+        letter-spacing: 0.02em;
     }
 
     .checkin-card {

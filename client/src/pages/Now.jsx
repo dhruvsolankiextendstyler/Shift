@@ -4,7 +4,7 @@ import { apiFetch } from "../services/api";
 import { startActiveAction } from "../services/activeAction";
 import ToolsMenu from "../components/ToolsMenu";
 import SlideToConfirm from "../components/SlideToConfirm";
-import FlipText from "../components/FlipText";
+import QuoteHero from "../components/QuoteHero";
 import { useIsMobile } from "../hooks/useIsMobile";
 
 // The check-in + recommendation survive a tab switch. On desktop the router
@@ -321,18 +321,7 @@ function Now({ active = true }) {
             {!recommendation && (
                 <section className="checkin-card">
 
-                    <div className="hero">
-                        <p className="eyebrow">MOMENTUM ON DEMAND</p>
-
-                        <h1>
-                            <FlipText text="One move. That's all it takes." />
-                        </h1>
-
-                        <p className="subtitle">
-                            Pick what you want to do and how much time you have.
-                            We'll hand you the single thing worth doing right now.
-                        </p>
-                    </div>
+                    <QuoteHero />
 
                     <div className="checkin-section">
                         <h2>What do you want to do?</h2>
