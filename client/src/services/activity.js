@@ -1,4 +1,4 @@
-import { apiFetch } from "./api";
+import { apiFetch, clearAllCaches } from "./api";
 import { isOnline, queueOfflineAction } from "./offline";
 
 // Log one finished downtime session (Deep Read / Word Forge "Done"): creates a
@@ -18,7 +18,12 @@ export function logActivity(kind, title) {
     return apiFetch("/activity/log", {
         method: "POST",
         body: JSON.stringify(payload)
-    }).catch(() => {
+    })
+        .then((res) => {
+            if (res && res.ok) clearAllCaches();
+            return res;
+        })
+        .catch(() => {
         queueOfflineAction({
             endpoint: "/activity/log",
             method: "POST",

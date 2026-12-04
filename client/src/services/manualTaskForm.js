@@ -135,7 +135,11 @@ export function buildManualActionPayload({
 }) {
     const parsedMinutes = Math.round(Number(durationMinutes));
     const trimmedNote = typeof note === "string" ? note.trim().slice(0, 1000) : "";
-    const completedAt = new Date(`${completedDate}T12:00:00`).toISOString();
+    const [y, m, d] = String(completedDate || "").split("-").map(Number);
+    const completedAt =
+        Number.isFinite(y) && Number.isFinite(m) && Number.isFinite(d)
+            ? new Date(y, m - 1, d, 12, 0, 0).toISOString()
+            : new Date(`${completedDate}T12:00:00`).toISOString();
 
     if (selectedTaskChoice === NEW_TASK_OPTION_VALUE) {
         return {

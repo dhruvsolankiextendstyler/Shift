@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { apiFetch, registerCacheClearHandler } from "../services/api";
 import { reflectCompletionOnTask } from "../services/resolve";
-import { dayKey } from "./Insights";
+import {
+    activityLevel,
+    dayKey,
+    formatCalendarDate,
+    parseLocalDayKey,
+    shiftDayKey
+} from "../services/insightsAnalytics";
 import ErrorState from "../components/ErrorState";
 import Modal from "../components/Modal";
 import Select from "../components/Select";
@@ -71,12 +77,10 @@ function formatSessionState(session) {
 
 let cachedHistoryEntries = null;
 let cachedHistoryTasks = null;
-let lastHistoryFetch = 0;
 
 export function clearHistoryCache() {
     cachedHistoryEntries = null;
     cachedHistoryTasks = null;
-    lastHistoryFetch = 0;
 }
 registerCacheClearHandler(clearHistoryCache);
 
@@ -110,7 +114,6 @@ function useActivityHistory() {
             const normalizedTasks = Array.isArray(tasksList) ? tasksList : [];
             cachedHistoryEntries = unified;
             cachedHistoryTasks = normalizedTasks;
-            lastHistoryFetch = Date.now();
             setEntries(unified);
             setTasks(normalizedTasks);
         } catch (err) {
@@ -122,17 +125,7 @@ function useActivityHistory() {
     }, []);
 
     useEffect(() => {
-        if (
-            cachedHistoryEntries &&
-            cachedHistoryTasks &&
-            Date.now() - lastHistoryFetch < 15000
-        ) {
-            setEntries(cachedHistoryEntries);
-            setTasks(cachedHistoryTasks);
-            setLoading(false);
-        } else {
-            load({ silent: cachedHistoryEntries !== null });
-        }
+        load({ silent: cachedHistoryEntries !== null });
     }, [load]);
 
     return { entries, tasks, loading, error, reload: load };
@@ -151,21 +144,36 @@ function buildMonthCells(year, month) {
     );
 }
 
-const level = (c) => (c === 0 ? 0 : c === 1 ? 1 : c === 2 ? 2 : c <= 4 ? 3 : 4);
-
 function History({ active = true }) {
     const isMobile = useIsMobile();
+    const [searchParams, setSearchParams] = useSearchParams();
     const { entries, tasks, loading, error, reload } = useActivityHistory();
     const [busyId, setBusyId] = useState(null);
+    const [activeTaskEntry, setActiveTaskEntry] = useState(null);
 
     const today = useMemo(() => new Date(), []);
     const todayKey = dayKey(today);
 
-    const [view, setView] = useState(() => ({
-        year: today.getFullYear(),
-        month: today.getMonth()
-    }));
-    const [selectedKey, setSelectedKey] = useState(todayKey);
+    const rawDateParam = searchParams.get("date");
+    const filteredDateKey = useMemo(() => {
+        const parsed = parseLocalDayKey(rawDateParam);
+        return parsed ? dayKey(parsed) : null;
+    }, [rawDateParam]);
+    const isDateFiltered = Boolean(filteredDateKey);
+    const filteredDateLabel = filteredDateKey
+        ? formatCalendarDate(filteredDateKey)
+        : "";
+
+    const [view, setView] = useState(() => {
+        const initialDate = parseLocalDayKey(rawDateParam) || today;
+        return {
+            year: initialDate.getFullYear(),
+            month: initialDate.getMonth()
+        };
+    });
+    const [selectedKey, setSelectedKey] = useState(
+        () => filteredDateKey || todayKey
+    );
     const [dir, setDir] = useState(0);
 
     // ── Add Completed Task modal state ───────────────────────────────────────
@@ -215,9 +223,10 @@ function History({ active = true }) {
     );
 
     const openAddTask = () => {
-        // Pre-select the calendar's currently selected date and refresh tasks
+        // Pre-select the active date (clamped to today) and refresh tasks
         // in the background so newly added Tasks appear immediately.
-        setAddDate(selectedKey);
+        const activeDate = filteredDateKey || selectedKey;
+        setAddDate(activeDate > todayKey ? todayKey : activeDate);
         setAddCategory("");
         setSelectedTaskChoice("");
         setNewTaskTitle("");
@@ -291,13 +300,19 @@ function History({ active = true }) {
             setAddingTask(false);
             clearTasksCache();
             if (addDate) {
-                setSelectedKey(addDate);
-                const parsedDate = new Date(`${addDate}T12:00:00`);
-                if (!Number.isNaN(parsedDate.getTime())) {
-                    setView({
-                        year: parsedDate.getFullYear(),
-                        month: parsedDate.getMonth()
-                    });
+                if (isDateFiltered) {
+                    if (addDate !== filteredDateKey) {
+                        setSearchParams({ date: addDate });
+                    }
+                } else {
+                    setSelectedKey(addDate);
+                    const parsedDate = parseLocalDayKey(addDate);
+                    if (parsedDate) {
+                        setView({
+                            year: parsedDate.getFullYear(),
+                            month: parsedDate.getMonth()
+                        });
+                    }
                 }
             }
             await reload();
@@ -313,7 +328,9 @@ function History({ active = true }) {
     // unmounts), so a just-finished activity shows without a manual reload.
     const wasActive = useRef(active);
     useEffect(() => {
-        if (active && !wasActive.current) reload();
+        if (active && !wasActive.current) {
+            reload({ silent: cachedHistoryEntries !== null });
+        }
         wasActive.current = active;
     }, [active, reload]);
 
@@ -387,16 +404,32 @@ function History({ active = true }) {
         }
     };
 
+    const clearDateFilter = () => {
+        setSelectedKey(todayKey);
+        setView({ year: today.getFullYear(), month: today.getMonth() });
+        setSearchParams({});
+    };
+
+    const navigateFilteredDate = (nextKey) => {
+        if (!nextKey) return;
+        setSearchParams({ date: nextKey });
+    };
+
+    const activeKey = filteredDateKey || selectedKey;
+
     const selectedEntries = useMemo(
-        () => byDay[selectedKey] || [],
-        [byDay, selectedKey]
+        () => byDay[activeKey] || [],
+        [byDay, activeKey]
     );
-    const selectedLabel = new Date(
-        selectedKey + "T00:00:00"
-    ).toLocaleDateString(undefined, {
+    const activeDateObj = useMemo(
+        () => parseLocalDayKey(activeKey) || today,
+        [activeKey, today]
+    );
+    const selectedLabel = activeDateObj.toLocaleDateString("en-US", {
         weekday: "long",
         month: "long",
-        day: "numeric"
+        day: "numeric",
+        ...(isDateFiltered ? { year: "numeric" } : {})
     });
 
     const dailyReflection = useMemo(() => {
@@ -413,17 +446,32 @@ function History({ active = true }) {
         return computeDailyReflection(
             actions,
             activities,
-            new Date(selectedKey + "T12:00:00")
+            new Date(
+                activeDateObj.getFullYear(),
+                activeDateObj.getMonth(),
+                activeDateObj.getDate(),
+                12,
+                0,
+                0
+            )
         );
-    }, [selectedEntries, selectedKey]);
+    }, [selectedEntries, activeDateObj]);
 
     const heading = (
         <div className="page-heading">
             <div>
-                <p className="eyebrow">↺ THE TRAIL YOU'VE LEFT</p>
-                <h1>History</h1>
+                <p className="eyebrow">
+                    {isDateFiltered ? "↺ FILTERED BY DATE" : "↺ THE TRAIL YOU'VE LEFT"}
+                </p>
+                <h1>
+                    {isDateFiltered
+                        ? `History — ${filteredDateLabel}`
+                        : "History"}
+                </h1>
                 <p className="page-description">
-                    Every move you've made, mapped across your days.
+                    {isDateFiltered
+                        ? `Activities recorded on ${filteredDateLabel}.`
+                        : "Every move you've made, mapped across your days."}
                 </p>
             </div>
             <button
@@ -436,21 +484,256 @@ function History({ active = true }) {
         </div>
     );
 
+    const filterBar = isDateFiltered && (
+        <div className="history-filter-bar" role="region" aria-label="Date filter controls">
+            <button
+                type="button"
+                className="secondary-button history-reset-btn"
+                onClick={clearDateFilter}
+                id="history-clear-filter-btn"
+            >
+                ← View all history
+            </button>
+            <div className="history-date-nav">
+                <button
+                    type="button"
+                    className="cal-arrow"
+                    aria-label="Previous day"
+                    onClick={() =>
+                        navigateFilteredDate(shiftDayKey(filteredDateKey, -1))
+                    }
+                >
+                    ←
+                </button>
+                <span className="history-date-pill">{filteredDateLabel}</span>
+                <button
+                    type="button"
+                    className="cal-arrow"
+                    aria-label="Next day"
+                    onClick={() =>
+                        navigateFilteredDate(shiftDayKey(filteredDateKey, 1))
+                    }
+                >
+                    →
+                </button>
+            </div>
+        </div>
+    );
+
+    const dayDetailSection = (
+        <section className="cal-detail" key={activeKey}>
+            <p className="eyebrow">{selectedLabel}</p>
+            <h2 className="cal-detail-count">
+                {selectedEntries.length > 0
+                    ? `${selectedEntries.length} ${
+                          selectedEntries.length === 1
+                              ? "activity"
+                              : "activities"
+                      }`
+                    : "Nothing logged"}
+            </h2>
+
+            {dailyReflection.hasData && (
+                <div className="cal-reflection-banner">
+                    <p className="cal-reflection-obs">
+                        {dailyReflection.observation}
+                    </p>
+                    {dailyReflection.secondaryObservation && (
+                        <p className="cal-reflection-sub">
+                            {dailyReflection.secondaryObservation}
+                        </p>
+                    )}
+                </div>
+            )}
+
+            {selectedEntries.length === 0 ? (
+                <div className="history-day-empty">
+                    <p className="cal-empty">
+                        {isDateFiltered
+                            ? `No activities recorded on ${filteredDateLabel}.`
+                            : "No activities on this day."}
+                    </p>
+                    {isDateFiltered && (
+                        <button
+                            type="button"
+                            className="secondary-button"
+                            onClick={clearDateFilter}
+                        >
+                            View all history
+                        </button>
+                    )}
+                </div>
+            ) : (
+                <ul className="cal-list">
+                    {selectedEntries.map((e, i) => {
+                        const isTask = e.kind === "task";
+                        const isManual = isTask && e.source === "manual";
+                        const isShift = isTask && e.source !== "manual";
+                        const sessionLabel = isShift
+                            ? formatSessionState(e.session)
+                            : "";
+
+                        const hasInlineButtons = isTask && e.status === "started";
+
+                        return (
+                            <li
+                                key={e.id}
+                                className={`cal-item kind-${e.kind}${
+                                    isManual
+                                        ? " source-manual"
+                                        : isShift
+                                        ? " source-shift"
+                                        : ""
+                                }${isTask ? " is-clickable" : ""}`}
+                                style={{ "--i": i }}
+                                role={isTask && !hasInlineButtons ? "button" : undefined}
+                                tabIndex={isTask && !hasInlineButtons ? 0 : undefined}
+                                aria-haspopup={isTask && !hasInlineButtons ? "dialog" : undefined}
+                                aria-label={
+                                    isTask && !hasInlineButtons
+                                        ? `View details for ${e.title}`
+                                        : undefined
+                                }
+                                onClick={
+                                    isTask
+                                        ? () => setActiveTaskEntry(e)
+                                        : undefined
+                                }
+                                onKeyDown={
+                                    isTask && !hasInlineButtons
+                                        ? (ev) => {
+                                              if (
+                                                  ev.key === "Enter" ||
+                                                  ev.key === " "
+                                              ) {
+                                                  ev.preventDefault();
+                                                  setActiveTaskEntry(e);
+                                              }
+                                          }
+                                        : undefined
+                                }
+                            >
+                                <span className="cal-item-mark">
+                                    {KIND_META[e.kind].mark}
+                                </span>
+                                <div className="cal-item-body">
+                                    <div className="cal-item-top">
+                                        <span className="cal-item-kind">
+                                            {KIND_META[e.kind].label}
+                                        </span>
+                                        {isManual && (
+                                            <span className="cal-item-manual-badge">
+                                                Completed manually
+                                            </span>
+                                        )}
+                                        {isShift &&
+                                            e.status &&
+                                            e.status !== "completed" && (
+                                                <span
+                                                    className={`status-badge ${e.status}`}
+                                                >
+                                                    {e.status === "started"
+                                                        ? "in progress"
+                                                        : e.status}
+                                                </span>
+                                            )}
+                                    </div>
+                                    <p className="cal-item-title">{e.title}</p>
+                                    <p className="cal-item-meta">
+                                        {[
+                                            e.category,
+                                            ...timeMetaBits(e),
+                                            e.date.toLocaleTimeString(
+                                                undefined,
+                                                {
+                                                    hour: "numeric",
+                                                    minute: "2-digit"
+                                                }
+                                            )
+                                        ]
+                                            .filter(Boolean)
+                                            .join(" · ")}
+                                    </p>
+                                    {isShift && (
+                                        <div className="cal-item-shift-details">
+                                            {sessionLabel && (
+                                                <span className="cal-shift-chip">
+                                                    State: {sessionLabel}
+                                                </span>
+                                            )}
+                                            {e.status && (
+                                                <span
+                                                    className={`cal-shift-chip status-${e.status}`}
+                                                >
+                                                    Status:{" "}
+                                                    {e.status === "started"
+                                                        ? "in progress"
+                                                        : e.status}
+                                                </span>
+                                            )}
+                                            {e.feedback && (
+                                                <span
+                                                    className={`cal-shift-chip fb-${e.feedback}`}
+                                                >
+                                                    Feedback: {e.feedback}
+                                                </span>
+                                            )}
+                                        </div>
+                                    )}
+                                    {isTask && e.status === "started" && (
+                                        <div className="cal-item-actions">
+                                            <button
+                                                type="button"
+                                                className="small-button"
+                                                disabled={busyId === e.id}
+                                                onClick={(ev) => {
+                                                    ev.stopPropagation();
+                                                    resolveAction(
+                                                        e,
+                                                        "completed"
+                                                    );
+                                                }}
+                                            >
+                                                Mark done ✓
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="small-button"
+                                                disabled={busyId === e.id}
+                                                onClick={(ev) => {
+                                                    ev.stopPropagation();
+                                                    resolveAction(e, "skipped");
+                                                }}
+                                            >
+                                                Skip
+                                            </button>
+                                        </div>
+                                    )}
+                                </div>
+                            </li>
+                        );
+                    })}
+                </ul>
+            )}
+        </section>
+    );
+
     if (loading) {
         return <p className="message">Pulling up your moves...</p>;
     }
-    if (error) {
-        return (
-            <div className="history-page">
-                {heading}
+
+    return (
+        <div className="history-page">
+            {heading}
+
+            {error ? (
                 <ErrorState onRetry={reload} />
-            </div>
-        );
-    }
-    if (entries.length === 0) {
-        return (
-            <div className="history-page">
-                {heading}
+            ) : isDateFiltered ? (
+                <>
+                    {filterBar}
+                    {dayDetailSection}
+                </>
+            ) : entries.length === 0 ? (
                 <div className="empty-state">
                     <h2>Your story starts with one move.</h2>
                     <p>
@@ -459,294 +742,89 @@ function History({ active = true }) {
                         completed with the button above.
                     </p>
                 </div>
-
-                {/* Add Completed Task modal — available even from the empty state */}
-                <AddTaskModal
-                    open={addingTask}
-                    onClose={() => setAddingTask(false)}
-                    addCategory={addCategory}
-                    onCategoryChange={handleCategoryChange}
-                    categoryOptions={categoryOptions}
-                    selectedTaskChoice={selectedTaskChoice}
-                    onTaskChoiceChange={handleTaskChoiceChange}
-                    taskOptions={taskOptions}
-                    newTaskTitle={newTaskTitle}
-                    setNewTaskTitle={setNewTaskTitle}
-                    addDuration={addDuration}
-                    setAddDuration={setAddDuration}
-                    addDate={addDate}
-                    setAddDate={setAddDate}
-                    addNote={addNote}
-                    setAddNote={setAddNote}
-                    maxDate={todayKey}
-                    addSaving={addSaving}
-                    addError={addError || formValidation.durationError}
-                    onClearError={() => {
-                        if (addError) setAddError("");
-                    }}
-                    onSave={saveManualTask}
-                />
-            </div>
-        );
-    }
-
-    return (
-        <div className="history-page">
-            {heading}
-            <div className="cal-layout">
-                <section className="cal-card">
-                    <header className="cal-head">
-                        <div className="cal-title">
-                            <h2>{monthLabel}</h2>
-                            <button className="cal-today" onClick={goToday}>
-                                Today
-                            </button>
-                        </div>
-                        <div className="cal-nav">
-                            <button
-                                className="cal-arrow"
-                                aria-label="Previous month"
-                                onClick={() => changeMonth(-1)}
-                            >
-                                ←
-                            </button>
-                            <button
-                                className="cal-arrow"
-                                aria-label="Next month"
-                                onClick={() => changeMonth(1)}
-                            >
-                                →
-                            </button>
-                        </div>
-                    </header>
-
-                    <div className="cal-weekdays" aria-hidden="true">
-                        {WEEKDAYS.map((w) => (
-                            <span key={w}>{w}</span>
-                        ))}
-                    </div>
-
-                    <div
-                        className="cal-grid"
-                        key={`${view.year}-${view.month}`}
-                        data-dir={dir}
-                    >
-                        {cells.map((d) => {
-                            const k = dayKey(d);
-                            const count = completedByDay[k] || 0;
-                            const inMonth = d.getMonth() === view.month;
-                            const isToday = k === todayKey;
-                            const isSel = k === selectedKey;
-                            return (
-                                <button
-                                    key={k}
-                                    type="button"
-                                    className={
-                                        "cal-day" +
-                                        (inMonth ? "" : " out") +
-                                        (isToday ? " today" : "") +
-                                        (isSel ? " sel" : "")
-                                    }
-                                    aria-pressed={isSel}
-                                    aria-label={`${k}, ${count} completed`}
-                                    onClick={() => selectCell(d)}
-                                >
-                                    <span className="cal-num">
-                                        {d.getDate()}
-                                    </span>
-                                    {count > 0 && (
-                                        <span
-                                            className={`cal-dots lvl-${level(count)}`}
-                                            aria-hidden="true"
-                                        >
-                                            {Array.from({
-                                                length: Math.min(count, 3)
-                                            }).map((_, i) => (
-                                                <i key={i} />
-                                            ))}
-                                        </span>
-                                    )}
+            ) : (
+                <div className="cal-layout">
+                    <section className="cal-card">
+                        <header className="cal-head">
+                            <div className="cal-title">
+                                <h2>{monthLabel}</h2>
+                                <button className="cal-today" onClick={goToday}>
+                                    Today
                                 </button>
-                            );
-                        })}
-                    </div>
-                </section>
+                            </div>
+                            <div className="cal-nav">
+                                <button
+                                    className="cal-arrow"
+                                    aria-label="Previous month"
+                                    onClick={() => changeMonth(-1)}
+                                >
+                                    ←
+                                </button>
+                                <button
+                                    className="cal-arrow"
+                                    aria-label="Next month"
+                                    onClick={() => changeMonth(1)}
+                                >
+                                    →
+                                </button>
+                            </div>
+                        </header>
 
-                <section className="cal-detail" key={selectedKey}>
-                    <p className="eyebrow">{selectedLabel}</p>
-                    <h2 className="cal-detail-count">
-                        {selectedEntries.length > 0
-                            ? `${selectedEntries.length} ${
-                                  selectedEntries.length === 1
-                                      ? "activity"
-                                      : "activities"
-                              }`
-                            : "Nothing logged"}
-                    </h2>
-
-                    {dailyReflection.hasData && (
-                        <div className="cal-reflection-banner">
-                            <p className="cal-reflection-obs">
-                                {dailyReflection.observation}
-                            </p>
-                            {dailyReflection.secondaryObservation && (
-                                <p className="cal-reflection-sub">
-                                    {dailyReflection.secondaryObservation}
-                                </p>
-                            )}
+                        <div className="cal-weekdays" aria-hidden="true">
+                            {WEEKDAYS.map((w) => (
+                                <span key={w}>{w}</span>
+                            ))}
                         </div>
-                    )}
 
-                    {selectedEntries.length === 0 ? (
-                        <p className="cal-empty">
-                            No activities on this day.
-                        </p>
-                    ) : (
-                        <ul className="cal-list">
-                            {selectedEntries.map((e, i) => {
-                                const isManual =
-                                    e.kind === "task" && e.source === "manual";
-                                const isShift =
-                                    e.kind === "task" && e.source !== "manual";
-                                const sessionLabel = isShift
-                                    ? formatSessionState(e.session)
-                                    : "";
-
+                        <div
+                            className="cal-grid"
+                            key={`${view.year}-${view.month}`}
+                            data-dir={dir}
+                        >
+                            {cells.map((d) => {
+                                const k = dayKey(d);
+                                const count = completedByDay[k] || 0;
+                                const inMonth = d.getMonth() === view.month;
+                                const isToday = k === todayKey;
+                                const isSel = k === selectedKey;
                                 return (
-                                    <li
-                                        key={e.id}
-                                        className={`cal-item kind-${e.kind}${
-                                            isManual
-                                                ? " source-manual"
-                                                : isShift
-                                                ? " source-shift"
-                                                : ""
-                                        }`}
-                                        style={{ "--i": i }}
+                                    <button
+                                        key={k}
+                                        type="button"
+                                        className={
+                                            "cal-day" +
+                                            (inMonth ? "" : " out") +
+                                            (isToday ? " today" : "") +
+                                            (isSel ? " sel" : "")
+                                        }
+                                        aria-pressed={isSel}
+                                        aria-label={`${k}, ${count} completed`}
+                                        onClick={() => selectCell(d)}
                                     >
-                                        <span className="cal-item-mark">
-                                            {KIND_META[e.kind].mark}
+                                        <span className="cal-num">
+                                            {d.getDate()}
                                         </span>
-                                        <div className="cal-item-body">
-                                            <div className="cal-item-top">
-                                                <span className="cal-item-kind">
-                                                    {KIND_META[e.kind].label}
-                                                </span>
-                                                {isManual && (
-                                                    <span className="cal-item-manual-badge">
-                                                        Completed manually
-                                                    </span>
-                                                )}
-                                                {isShift &&
-                                                    e.status &&
-                                                    e.status !== "completed" && (
-                                                        <span
-                                                            className={`status-badge ${e.status}`}
-                                                        >
-                                                            {e.status ===
-                                                            "started"
-                                                                ? "in progress"
-                                                                : e.status}
-                                                        </span>
-                                                    )}
-                                            </div>
-                                            <p className="cal-item-title">
-                                                {e.title}
-                                            </p>
-                                            <p className="cal-item-meta">
-                                                {[
-                                                    e.category,
-                                                    ...timeMetaBits(e),
-                                                    e.date.toLocaleTimeString(
-                                                        undefined,
-                                                        {
-                                                            hour: "numeric",
-                                                            minute: "2-digit"
-                                                        }
-                                                    )
-                                                ]
-                                                    .filter(Boolean)
-                                                    .join(" · ")}
-                                            </p>
-                                            {isShift && (
-                                                <div className="cal-item-shift-details">
-                                                    {sessionLabel && (
-                                                        <span className="cal-shift-chip">
-                                                            State: {sessionLabel}
-                                                        </span>
-                                                    )}
-                                                    {e.status && (
-                                                        <span
-                                                            className={`cal-shift-chip status-${e.status}`}
-                                                        >
-                                                            Status:{" "}
-                                                            {e.status ===
-                                                            "started"
-                                                                ? "in progress"
-                                                                : e.status}
-                                                        </span>
-                                                    )}
-                                                    {e.feedback && (
-                                                        <span
-                                                            className={`cal-shift-chip fb-${e.feedback}`}
-                                                        >
-                                                            Feedback:{" "}
-                                                            {e.feedback}
-                                                        </span>
-                                                    )}
-                                                </div>
-                                            )}
-                                            {e.note && (
-                                                <div className="cal-item-note-wrap">
-                                                    <span className="cal-item-note-label">
-                                                        Note
-                                                    </span>
-                                                    <p className="cal-item-note">
-                                                        {e.note}
-                                                    </p>
-                                                </div>
-                                            )}
-                                            {e.kind === "task" &&
-                                                e.status === "started" && (
-                                                    <div className="cal-item-actions">
-                                                        <button
-                                                            className="small-button"
-                                                            disabled={
-                                                                busyId === e.id
-                                                            }
-                                                            onClick={() =>
-                                                                resolveAction(
-                                                                    e,
-                                                                    "completed"
-                                                                )
-                                                            }
-                                                        >
-                                                            Mark done ✓
-                                                        </button>
-                                                        <button
-                                                            className="small-button"
-                                                            disabled={
-                                                                busyId === e.id
-                                                            }
-                                                            onClick={() =>
-                                                                resolveAction(
-                                                                    e,
-                                                                    "skipped"
-                                                                )
-                                                            }
-                                                        >
-                                                            Skip
-                                                        </button>
-                                                    </div>
-                                                )}
-                                        </div>
-                                    </li>
+                                        {count > 0 && (
+                                            <span
+                                                className={`cal-dots lvl-${activityLevel(count)}`}
+                                                aria-hidden="true"
+                                            >
+                                                {Array.from({
+                                                    length: Math.min(count, 3)
+                                                }).map((_, i) => (
+                                                    <i key={i} />
+                                                ))}
+                                            </span>
+                                        )}
+                                    </button>
                                 );
                             })}
-                        </ul>
-                    )}
-                </section>
-            </div>
+                        </div>
+                    </section>
+
+                    {dayDetailSection}
+                </div>
+            )}
 
             {/* Add Completed Task modal */}
             <AddTaskModal
@@ -774,6 +852,46 @@ function History({ active = true }) {
                 }}
                 onSave={saveManualTask}
             />
+
+            {/* Task Note detail modal */}
+            <Modal
+                open={Boolean(activeTaskEntry)}
+                onClose={() => setActiveTaskEntry(null)}
+                labelledBy="history-note-modal-title"
+                variant="dialog"
+            >
+                {activeTaskEntry && (
+                    <div className="history-note-modal">
+                        <div className="history-note-modal-head">
+                            <h2
+                                id="history-note-modal-title"
+                                className="history-note-modal-title"
+                            >
+                                {activeTaskEntry.title}
+                            </h2>
+                            <button
+                                type="button"
+                                className="text-button history-note-close"
+                                onClick={() => setActiveTaskEntry(null)}
+                                aria-label="Close"
+                            >
+                                ✕
+                            </button>
+                        </div>
+
+                        {activeTaskEntry.note && (
+                            <div className="history-note-modal-body">
+                                <span className="history-note-modal-label">
+                                    Note
+                                </span>
+                                <p className="history-note-modal-text">
+                                    {activeTaskEntry.note}
+                                </p>
+                            </div>
+                        )}
+                    </div>
+                )}
+            </Modal>
 
             {isMobile && <Footer isMobile />}
         </div>

@@ -678,3 +678,176 @@ describe("Unified Activity & Insights Analytics (SHIFT vs Manual)", () => {
         assert.equal(d.notes[0].category, "Fitness");
     });
 });
+
+describe("Activity calendar intensity, local date handling, and notes preservation", () => {
+    it("maps activity counts 0, 1, 2, 3, 4+ to progressive levels 0..4", async () => {
+        const { activityLevel } = await loadClientModule("insightsAnalytics.js");
+
+        assert.equal(activityLevel(0), 0);
+        assert.equal(activityLevel(undefined), 0);
+        assert.equal(activityLevel(1), 1);
+        assert.equal(activityLevel(2), 2);
+        assert.equal(activityLevel(3), 3);
+        assert.equal(activityLevel(4), 4);
+        assert.equal(activityLevel(9), 4);
+    });
+
+    it("parses, formats, and shifts YYYY-MM-DD keys using local dates without UTC drift", async () => {
+        const {
+            dayKey,
+            parseLocalDayKey,
+            formatCalendarDate,
+            shiftDayKey
+        } = await loadClientModule("insightsAnalytics.js");
+
+        assert.equal(dayKey("2026-12-04"), "2026-12-04");
+        assert.equal(formatCalendarDate("2026-12-04"), "December 4, 2026");
+        assert.equal(shiftDayKey("2026-12-04", -1), "2026-12-03");
+        assert.equal(shiftDayKey("2026-12-04", 1), "2026-12-05");
+        assert.equal(shiftDayKey("2026-03-01", -1), "2026-02-28");
+        assert.equal(parseLocalDayKey("2026-02-30"), null);
+        assert.equal(parseLocalDayKey("invalid"), null);
+
+        const parsed = parseLocalDayKey("2026-12-04");
+        assert.equal(parsed.getFullYear(), 2026);
+        assert.equal(parsed.getMonth(), 11);
+        assert.equal(parsed.getDate(), 4);
+    });
+
+    it("counts completed SHIFT, manual, and downtime moves per local date and ignores skipped/started", async () => {
+        const { computeInsightsData } = await loadClientModule("insightsAnalytics.js");
+        const { buildManualActionPayload } = await loadClientModule("manualTaskForm.js");
+
+        // Manual task logged today (Dec 4) for an earlier selected Date Completed (Dec 1)
+        const manualPayload = buildManualActionPayload({
+            category: "Run",
+            selectedTaskChoice: "t_run",
+            tasksInCategory: [{ _id: "t_run", title: "Morning Run", category: "Run" }],
+            durationMinutes: "42",
+            note: "9km.\nFelt much better after the run.",
+            completedDate: "2026-12-01"
+        });
+
+        const dec4Noon = new Date(2026, 11, 4, 15, 0, 0).toISOString();
+        const dec4Late = new Date(2026, 11, 4, 23, 30, 0).toISOString();
+        const dec4Start = new Date(2026, 11, 4, 10, 0, 0).toISOString();
+
+        const d = computeInsightsData({
+            actions: [
+                // Completed manual task with selected date Dec 1 (createdAt Dec 4 should NOT be used)
+                {
+                    _id: "m_dec1",
+                    source: "manual",
+                    status: "completed",
+                    actualMinutes: manualPayload.actualMinutes,
+                    note: manualPayload.note,
+                    completedAt: manualPayload.completedAt,
+                    createdAt: dec4Noon,
+                    taskId: { _id: "t_run", title: "Morning Run", category: "Run" }
+                },
+                // Completed SHIFT task on Dec 4
+                {
+                    _id: "s_dec4_1",
+                    source: "shift",
+                    status: "completed",
+                    actualMinutes: 25,
+                    feedback: "better",
+                    note: "Locked in nicely.",
+                    completedAt: dec4Noon,
+                    createdAt: dec4Noon,
+                    sessionId: { mood: "good", energy: "medium", availableTime: 30 },
+                    taskId: { _id: "t_code", title: "Build feature", category: "CS" }
+                },
+                // Completed SHIFT task late night Dec 4 (23:30 local)
+                {
+                    _id: "s_dec4_2",
+                    source: "shift",
+                    status: "completed",
+                    actualMinutes: 15,
+                    feedback: "same",
+                    note: "",
+                    completedAt: dec4Late,
+                    createdAt: dec4Late,
+                    sessionId: { mood: "okay", energy: "low", availableTime: 15 },
+                    taskId: { _id: "t_read", title: "Review PR", category: "CS" }
+                },
+                // Skipped SHIFT task on Dec 4 -> must NOT count toward completed moves
+                {
+                    _id: "s_dec4_skip",
+                    source: "shift",
+                    status: "skipped",
+                    createdAt: dec4Start,
+                    sessionId: { mood: "low", energy: "low", availableTime: 15 },
+                    taskId: { _id: "t_skip", title: "Clean desk", category: "Home" }
+                },
+                // Started (incomplete) SHIFT task on Dec 4 -> must NOT count toward completed moves
+                {
+                    _id: "s_dec4_started",
+                    source: "shift",
+                    status: "started",
+                    startedAt: dec4Start,
+                    createdAt: dec4Start,
+                    sessionId: { mood: "okay", energy: "medium", availableTime: 30 },
+                    taskId: { _id: "t_start", title: "Write docs", category: "CS" }
+                }
+            ],
+            tasks: [],
+            activity: { readCount: 1, vocabCount: 0 },
+            activityHistory: [
+                { _id: "act_1", type: "read", title: "Systems Thinking", completedAt: dec4Noon }
+            ]
+        });
+
+        assert.equal(d.dayCounts["2026-12-01"], 1);
+        assert.equal(d.dayCounts["2026-12-04"], 3);
+        assert.equal(d.dayCounts["2026-12-03"], undefined);
+    });
+
+    it("preserves multiline notes in unified activities and omits whitespace-only notes", async () => {
+        const { toUnifiedActivities } = await loadClientModule("unifiedActivity.js");
+
+        const unified = toUnifiedActivities([
+            {
+                _id: "a_multi",
+                source: "manual",
+                status: "completed",
+                actualMinutes: 40,
+                note: "9km.\nFelt much better after the run.\nGood start to the day.",
+                completedAt: "2026-12-04T12:00:00.000Z",
+                taskId: { title: "Morning Run", category: "Fitness" }
+            },
+            {
+                _id: "a_empty",
+                source: "shift",
+                status: "completed",
+                actualMinutes: 20,
+                note: "   \n ",
+                completedAt: "2026-12-04T14:00:00.000Z",
+                taskId: { title: "Quick Stretch", category: "Fitness" }
+            }
+        ]);
+
+        const withNote = unified.find((e) => e.id === "a_multi");
+        const withoutNote = unified.find((e) => e.id === "a_empty");
+
+        assert.equal(
+            withNote.note,
+            "9km.\nFelt much better after the run.\nGood start to the day."
+        );
+        assert.equal(withoutNote.note, "");
+    });
+
+    it("parses date-only YYYY-MM-DD completedAt in backend helper without UTC shift", () => {
+        const res = parseManualActionPayload({
+            taskId: "task123",
+            actualMinutes: 30,
+            completedAt: "2026-12-04",
+            note: "Line 1\nLine 2"
+        });
+        assert.equal(res.error, null);
+        assert.equal(res.completedAt.getFullYear(), 2026);
+        assert.equal(res.completedAt.getMonth(), 11);
+        assert.equal(res.completedAt.getDate(), 4);
+        assert.equal(res.note, "Line 1\nLine 2");
+    });
+});

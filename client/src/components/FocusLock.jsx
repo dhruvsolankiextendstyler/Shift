@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
-import { apiFetch } from "../services/api";
+import { apiFetch, clearAllCaches } from "../services/api";
 import {
     clearActiveAction,
     suspendSync,
@@ -553,8 +553,8 @@ function FocusLock({ actionId, task, startedAt }) {
             const actions = await res.json();
             const days = new Set(
                 actions
-                    .filter((a) => a.status === "completed" && a.createdAt)
-                    .map((a) => dayKey(a.createdAt))
+                    .filter((a) => a.status === "completed" && (a.completedAt || a.createdAt))
+                    .map((a) => dayKey(a.completedAt || a.createdAt))
             );
             days.add(dayKey(new Date()));
             setStreak(computeStreak(days).current);
@@ -582,6 +582,7 @@ function FocusLock({ actionId, task, startedAt }) {
             if (!res.ok) throw new Error("Failed to complete action.");
 
             await reflectCompletionOnTask(task);
+            clearAllCaches();
             clearTimerState(actionId);
 
             setShowFeedback(true);
@@ -606,6 +607,7 @@ function FocusLock({ actionId, task, startedAt }) {
             });
             if (!res) return;
             if (!res.ok) throw new Error("Failed to skip action.");
+            clearAllCaches();
             clearTimerState(actionId);
             clearActiveAction();
         } catch (error) {

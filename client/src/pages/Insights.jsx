@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { apiFetch } from "../services/api";
 import ErrorState from "../components/ErrorState";
 import NumberReveal from "../components/NumberReveal";
@@ -6,7 +7,9 @@ import { computeDailyReflection, computeWeeklyReflection } from "../services/ref
 import {
     dayKey,
     computeStreak,
-    computeInsightsData
+    computeInsightsData,
+    activityLevel,
+    formatCalendarDate
 } from "../services/insightsAnalytics";
 
 export { dayKey, computeStreak };
@@ -141,49 +144,143 @@ function BarList({ items, unit = "", scaleMax }) {
     );
 }
 
-// Calendar heatmap: trailing `weeks` weeks of daily action counts.
+// Calendar heatmap: trailing `weeks` weeks of daily completed activity counts.
 function Heatmap({ counts, weeks = 17 }) {
-    const days = weeks * 7;
-    const today = new Date();
-    const end = new Date(today);
-    end.setHours(0, 0, 0, 0);
-    end.setDate(end.getDate() + (6 - end.getDay()));
+    const navigate = useNavigate();
+    const wrapRef = useRef(null);
+    const lastPointerTypeRef = useRef("mouse");
+    const [tooltip, setTooltip] = useState(null);
+    const [tappedKey, setTappedKey] = useState(null);
 
-    const cells = [];
-    for (let i = days - 1; i >= 0; i--) {
-        const d = new Date(end);
-        d.setDate(end.getDate() - i);
-        const key = dayKey(d);
-        cells.push({ key, count: counts[key] || 0 });
-    }
+    const cells = useMemo(() => {
+        const days = weeks * 7;
+        const today = new Date();
+        const end = new Date(today);
+        end.setHours(0, 0, 0, 0);
+        end.setDate(end.getDate() + (6 - end.getDay()));
 
-    const level = (c) => {
-        if (c === 0) return 0;
-        if (c === 1) return 1;
-        if (c === 2) return 2;
-        if (c <= 4) return 3;
-        return 4;
+        const list = [];
+        for (let i = days - 1; i >= 0; i--) {
+            const d = new Date(end);
+            d.setDate(end.getDate() - i);
+            const key = dayKey(d);
+            list.push({
+                key,
+                labelDate: formatCalendarDate(d),
+                count: counts[key] || 0
+            });
+        }
+        return list;
+    }, [counts, weeks]);
+
+    const tappedCell = useMemo(
+        () => (tappedKey ? cells.find((c) => c.key === tappedKey) || null : null),
+        [tappedKey, cells]
+    );
+
+    const formatMovesText = (cell) =>
+        `${cell.labelDate} — ${cell.count} ${cell.count === 1 ? "move" : "moves"}`;
+
+    const showTooltipForCell = (cell, targetEl) => {
+        const wrapEl = wrapRef.current;
+        if (!wrapEl || !targetEl) return;
+        const wrapRect = wrapEl.getBoundingClientRect();
+        const cellRect = targetEl.getBoundingClientRect();
+        const rawX = cellRect.left - wrapRect.left + cellRect.width / 2;
+        const pad = 96;
+        const clampedX =
+            wrapRect.width > pad * 2
+                ? Math.max(pad, Math.min(rawX, wrapRect.width - pad))
+                : wrapRect.width / 2;
+        const y = cellRect.top - wrapRect.top;
+        setTooltip({ cell, x: clampedX, y });
+    };
+
+    const handleCellClick = (cell) => {
+        if (lastPointerTypeRef.current === "touch") {
+            if (tappedKey === cell.key) {
+                navigate(`/history?date=${cell.key}`);
+                return;
+            }
+            setTooltip(null);
+            setTappedKey(cell.key);
+            return;
+        }
+        navigate(`/history?date=${cell.key}`);
     };
 
     return (
-        <div className="heatmap-wrap">
-            <div className="heatmap">
-                {cells.map((cell) => (
-                    <div
-                        key={cell.key}
-                        className={`heat-cell heat-${level(cell.count)}`}
-                        title={`${cell.key}: ${cell.count} move${cell.count === 1 ? "" : "s"}`}
-                    />
-                ))}
+        <div className="heatmap-wrap" ref={wrapRef}>
+            {tooltip && (
+                <div
+                    className="heatmap-tooltip"
+                    role="tooltip"
+                    style={{ left: `${tooltip.x}px`, top: `${tooltip.y}px` }}
+                >
+                    {formatMovesText(tooltip.cell)}
+                </div>
+            )}
+
+            <div
+                className="heatmap"
+                role="grid"
+                aria-label="Activity calendar"
+                onScroll={() => setTooltip(null)}
+            >
+                {cells.map((cell) => {
+                    const lvl = activityLevel(cell.count);
+                    const isSelected = tappedCell?.key === cell.key;
+                    const label = formatMovesText(cell);
+                    return (
+                        <button
+                            key={cell.key}
+                            type="button"
+                            className={`heat-cell heat-${lvl}${isSelected ? " is-selected" : ""}`}
+                            aria-label={`${label}. View in History`}
+                            data-date={cell.key}
+                            data-count={cell.count}
+                            onPointerDown={(e) => {
+                                lastPointerTypeRef.current = e.pointerType || "mouse";
+                            }}
+                            onMouseEnter={(e) => {
+                                if (lastPointerTypeRef.current === "touch") return;
+                                showTooltipForCell(cell, e.currentTarget);
+                            }}
+                            onMouseLeave={() => setTooltip(null)}
+                            onFocus={(e) => {
+                                if (lastPointerTypeRef.current === "touch") return;
+                                showTooltipForCell(cell, e.currentTarget);
+                            }}
+                            onBlur={() => setTooltip(null)}
+                            onClick={() => handleCellClick(cell)}
+                        />
+                    );
+                })}
             </div>
-            <div className="heat-scale">
-                <span>Less</span>
-                <span className="heat-cell heat-0" />
-                <span className="heat-cell heat-1" />
-                <span className="heat-cell heat-2" />
-                <span className="heat-cell heat-3" />
-                <span className="heat-cell heat-4" />
-                <span>More</span>
+
+            {tappedCell && (
+                <div className="heatmap-tap-bar" role="status">
+                    <span className="heatmap-tap-text">
+                        {formatMovesText(tappedCell)}
+                    </span>
+                    <button
+                        type="button"
+                        className="heatmap-tap-link"
+                        onClick={() => navigate(`/history?date=${tappedCell.key}`)}
+                    >
+                        View day →
+                    </button>
+                </div>
+            )}
+
+            <div className="heat-scale" aria-label="Less activity to more activity">
+                <span>Less activity</span>
+                <span className="heat-cell heat-0" aria-hidden="true" />
+                <span className="heat-cell heat-1" aria-hidden="true" />
+                <span className="heat-cell heat-2" aria-hidden="true" />
+                <span className="heat-cell heat-3" aria-hidden="true" />
+                <span className="heat-cell heat-4" aria-hidden="true" />
+                <span>More activity</span>
             </div>
         </div>
     );

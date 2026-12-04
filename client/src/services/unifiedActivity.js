@@ -5,7 +5,7 @@
 export function toUnifiedActivities(actions = [], activities = []) {
     const fromActions = (actions || []).map((a) => {
         const task = a.taskId || {};
-        const date = new Date(a.completedAt || a.createdAt);
+        const date = new Date(a.completedAt || a.startedAt || a.createdAt);
         const origin = a.source === "manual" ? "manual" : "recommended";
         const sessionObj =
             origin !== "manual" && a.sessionId && typeof a.sessionId === "object"

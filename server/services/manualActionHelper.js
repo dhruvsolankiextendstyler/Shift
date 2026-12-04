@@ -38,7 +38,15 @@ function parseManualActionPayload(body = {}) {
         note
     } = body;
 
-    const resolvedAt = completedAt ? new Date(completedAt) : new Date();
+    let resolvedAt = new Date();
+    if (completedAt) {
+        if (typeof completedAt === "string" && /^\d{4}-\d{2}-\d{2}$/.test(completedAt.trim())) {
+            const [y, m, d] = completedAt.trim().split("-").map(Number);
+            resolvedAt = new Date(y, m - 1, d, 12, 0, 0);
+        } else {
+            resolvedAt = new Date(completedAt);
+        }
+    }
     if (Number.isNaN(resolvedAt.getTime())) {
         return { error: "Invalid completedAt date." };
     }

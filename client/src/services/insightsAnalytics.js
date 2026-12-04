@@ -1,10 +1,69 @@
 import { toUnifiedActivities } from "./unifiedActivity.js";
 
+// Parse a local YYYY-MM-DD key into a local Date at midnight without UTC shifts.
+export function parseLocalDayKey(key) {
+    if (typeof key !== "string") return null;
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key.trim());
+    if (!match) return null;
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    const d = new Date(year, month - 1, day);
+    if (
+        d.getFullYear() !== year ||
+        d.getMonth() !== month - 1 ||
+        d.getDate() !== day
+    ) {
+        return null;
+    }
+    return d;
+}
+
 export const dayKey = (d) => {
+    if (typeof d === "string") {
+        const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d.trim());
+        if (match) return `${match[1]}-${match[2]}-${match[3]}`;
+    }
     const x = new Date(d);
+    if (Number.isNaN(x.getTime())) return "";
     const m = String(x.getMonth() + 1).padStart(2, "0");
     const day = String(x.getDate()).padStart(2, "0");
     return `${x.getFullYear()}-${m}-${day}`;
+};
+
+export function formatCalendarDate(dateOrKey) {
+    const d =
+        typeof dateOrKey === "string"
+            ? parseLocalDayKey(dateOrKey) || new Date(dateOrKey)
+            : new Date(dateOrKey);
+    if (!d || Number.isNaN(d.getTime())) return "";
+    return d.toLocaleDateString("en-US", {
+        month: "long",
+        day: "numeric",
+        year: "numeric"
+    });
+}
+
+export function shiftDayKey(key, deltaDays) {
+    const base = parseLocalDayKey(key);
+    if (!base) return key;
+    base.setDate(base.getDate() + deltaDays);
+    return dayKey(base);
+}
+
+// Activity intensity level for calendars:
+// 0 = none, 1 = 1 move, 2 = 2 moves, 3 = 3 moves, 4 = 4+ moves.
+export function activityLevel(count) {
+    if (!count || count <= 0) return 0;
+    if (count === 1) return 1;
+    if (count === 2) return 2;
+    if (count === 3) return 3;
+    return 4;
+}
+
+const toUtcDayNumber = (key) => {
+    const [y, m, day] = key.split("-").map(Number);
+    return Date.UTC(y, m - 1, day) / 86400000;
 };
 
 // Consecutive-day streak from a Set of YYYY-MM-DD strings.
@@ -18,9 +77,7 @@ export function computeStreak(dateSet) {
     let longest = 1;
     let run = 1;
     for (let i = 1; i < dates.length; i++) {
-        const prev = new Date(dates[i - 1]);
-        const cur = new Date(dates[i]);
-        const diff = (cur - prev) / 86400000;
+        const diff = toUtcDayNumber(dates[i]) - toUtcDayNumber(dates[i - 1]);
         run = diff === 1 ? run + 1 : 1;
         longest = Math.max(longest, run);
     }
@@ -143,22 +200,16 @@ export function computeInsightsData({
     });
     const hasDurations = durationBuckets.some((b) => b.value > 0);
 
-    // Daily counts & active days across ALL meaningful completed activity
+    // Daily counts & active days across ALL completed activities
+    // (SHIFT completed actions, manual completed tasks, and downtime sessions).
     const dayCounts = {};
     const activeDays = new Set();
     unified.forEach((e) => {
         if (e.status === "completed") {
             const key = dayKey(e.date);
-            dayCounts[key] = (dayCounts[key] || 0) + 1;
-            activeDays.add(key);
-        }
-    });
-    actions.forEach((a) => {
-        if (a.status !== "completed") {
-            const ref = a.completedAt || a.createdAt;
-            if (ref) {
-                const key = dayKey(ref);
+            if (key) {
                 dayCounts[key] = (dayCounts[key] || 0) + 1;
+                activeDays.add(key);
             }
         }
     });
@@ -244,7 +295,7 @@ export function computeInsightsData({
         .sort()
         .slice(-8)
         .map((key) => {
-            const d = new Date(key);
+            const d = parseLocalDayKey(key) || new Date(key);
             return {
                 label: `${d.getMonth() + 1}/${d.getDate()}`,
                 value: Math.round((weekMap[key].done / weekMap[key].total) * 100)

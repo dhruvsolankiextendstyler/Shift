@@ -116,7 +116,10 @@ function MobileShell({ user, logout }) {
         // on the viewport, above where React's delegated handlers run.)
         watchDrag: (_api, evt) => {
             const t = evt.target;
-            return !(t instanceof Element && t.closest(".slide-confirm"));
+            return !(
+                t instanceof Element &&
+                (t.closest(".slide-confirm") || t.closest(".heatmap"))
+            );
         }
     });
 
