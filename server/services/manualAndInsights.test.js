@@ -632,12 +632,8 @@ describe("Unified Activity & Insights Analytics (SHIFT vs Manual)", () => {
             ]
         );
 
-        // Mood items strictly from SHIFT sessions
-        assert.deepEqual(d.moodItems, [
-            { label: "low", value: 0 },
-            { label: "okay", value: 100 },
-            { label: "good", value: 50 }
-        ]);
+        // Mood -> Outcome metric removed from Insights analytics
+        assert.equal(d.moodItems, undefined);
 
         // Permanent & untouched preserved
         assert.equal(d.permanentLogged, 1);
@@ -835,6 +831,39 @@ describe("Activity calendar intensity, local date handling, and notes preservati
             "9km.\nFelt much better after the run.\nGood start to the day."
         );
         assert.equal(withoutNote.note, "");
+    });
+
+    it("reads action.note consistently for both SHIFT and manual actions", async () => {
+        const { toUnifiedActivities } = await loadClientModule("unifiedActivity.js");
+
+        const unified = toUnifiedActivities([
+            {
+                _id: "shift_with_note",
+                source: "shift",
+                status: "completed",
+                actualMinutes: 20,
+                note: "SHIFT flow note",
+                completedAt: "2026-12-04T10:00:00.000Z",
+                taskId: { title: "Focus Block", category: "CS" }
+            },
+            {
+                _id: "manual_with_note",
+                source: "manual",
+                status: "completed",
+                actualMinutes: 30,
+                note: "Manual flow note",
+                completedAt: "2026-12-04T12:00:00.000Z",
+                taskId: { title: "Morning Run", category: "Fitness" }
+            }
+        ]);
+
+        const shiftItem = unified.find((e) => e.id === "shift_with_note");
+        const manualItem = unified.find((e) => e.id === "manual_with_note");
+
+        assert.equal(shiftItem.note, "SHIFT flow note");
+        assert.equal(shiftItem.action.note, "SHIFT flow note");
+        assert.equal(manualItem.note, "Manual flow note");
+        assert.equal(manualItem.action.note, "Manual flow note");
     });
 
     it("parses date-only YYYY-MM-DD completedAt in backend helper without UTC shift", () => {

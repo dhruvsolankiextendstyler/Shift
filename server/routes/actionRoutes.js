@@ -168,6 +168,14 @@ router.put("/:id", async (req, res) => {
             }
         }
 
+        if ("note" in updates) {
+            if (typeof updates.note === "string") {
+                updates.note = updates.note.trim().slice(0, 1000);
+            } else {
+                delete updates.note;
+            }
+        }
+
         Object.assign(action, updates);
         await action.save();
 

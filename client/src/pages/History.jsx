@@ -60,6 +60,15 @@ function timeMetaBits(e) {
     return e.estimatedMinutes != null ? [`est ${e.estimatedMinutes} min`] : [];
 }
 
+function getActionNote(entry) {
+    if (!entry) return "";
+    const raw =
+        typeof entry.action?.note === "string"
+            ? entry.action.note
+            : entry.note;
+    return typeof raw === "string" ? raw.trim() : "";
+}
+
 function formatSessionState(session) {
     if (!session) return "";
     return [
@@ -860,37 +869,40 @@ function History({ active = true }) {
                 labelledBy="history-note-modal-title"
                 variant="dialog"
             >
-                {activeTaskEntry && (
-                    <div className="history-note-modal">
-                        <div className="history-note-modal-head">
-                            <h2
-                                id="history-note-modal-title"
-                                className="history-note-modal-title"
-                            >
-                                {activeTaskEntry.title}
-                            </h2>
-                            <button
-                                type="button"
-                                className="text-button history-note-close"
-                                onClick={() => setActiveTaskEntry(null)}
-                                aria-label="Close"
-                            >
-                                ✕
-                            </button>
-                        </div>
-
-                        {activeTaskEntry.note && (
-                            <div className="history-note-modal-body">
-                                <span className="history-note-modal-label">
-                                    Note
-                                </span>
-                                <p className="history-note-modal-text">
-                                    {activeTaskEntry.note}
-                                </p>
+                {activeTaskEntry && (() => {
+                    const taskNote = getActionNote(activeTaskEntry);
+                    return (
+                        <div className="history-note-modal">
+                            <div className="history-note-modal-head">
+                                <h2
+                                    id="history-note-modal-title"
+                                    className="history-note-modal-title"
+                                >
+                                    {activeTaskEntry.title}
+                                </h2>
+                                <button
+                                    type="button"
+                                    className="text-button history-note-close"
+                                    onClick={() => setActiveTaskEntry(null)}
+                                    aria-label="Close"
+                                >
+                                    ✕
+                                </button>
                             </div>
-                        )}
-                    </div>
-                )}
+
+                            {taskNote && (
+                                <div className="history-note-modal-body">
+                                    <span className="history-note-modal-label">
+                                        Note
+                                    </span>
+                                    <p className="history-note-modal-text">
+                                        {taskNote}
+                                    </p>
+                                </div>
+                            )}
+                        </div>
+                    );
+                })()}
             </Modal>
 
             {isMobile && <Footer isMobile />}

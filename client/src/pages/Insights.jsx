@@ -78,7 +78,7 @@ function Donut({ segments, centerValue, centerLabel, size = 168 }) {
             <text
                 className="donut-value"
                 x="50%"
-                y="47%"
+                y="46%"
                 textAnchor="middle"
             >
                 {centerValue}
@@ -86,7 +86,7 @@ function Donut({ segments, centerValue, centerLabel, size = 168 }) {
             <text
                 className="donut-label"
                 x="50%"
-                y="60%"
+                y="62%"
                 textAnchor="middle"
             >
                 {centerLabel}
@@ -113,9 +113,8 @@ function Legend({ segments }) {
 }
 
 // Horizontal magnitude bars (sequential blue). items = [{ label, value }]
-// `scaleMax` fixes the 100% width reference (e.g. 100 for rates).
-function BarList({ items, unit = "", scaleMax }) {
-    const max = scaleMax ?? Math.max(...items.map((i) => i.value), 1);
+function BarList({ items, unit = "" }) {
+    const max = Math.max(...items.map((i) => i.value), 1);
 
     return (
         <div className="bar-list">
@@ -745,46 +744,25 @@ export function InsightsTabContent({ d, tab }) {
 
     if (tab === "rhythm") {
         return (
-            <>
-                <div className="insights-grid">
-                    <section className="insight-card">
-                        <p className="eyebrow">BY WEEKDAY</p>
-                        <h2>When you show up</h2>
-                        <p className="chart-sub">
-                            Completed moves, grouped by day of the week.
-                        </p>
-                        <BarList items={d.weekdayItems} />
-                    </section>
-
-                    <section className="insight-card">
-                        <p className="eyebrow">TIME OF DAY</p>
-                        <h2>Your peak window</h2>
-                        <p className="chart-sub">
-                            When your completed moves actually happen.
-                        </p>
-                        <BarList items={d.timeItems} />
-                    </section>
-                </div>
-
-                <section className="insight-card wide">
-                    <p className="eyebrow">MOOD → OUTCOME</p>
-                    <h2>Does your headspace decide it?</h2>
+            <div className="insights-grid">
+                <section className="insight-card">
+                    <p className="eyebrow">BY WEEKDAY</p>
+                    <h2>When you show up</h2>
                     <p className="chart-sub">
-                        Completion rate by the mood you checked in with.
+                        Completed moves, grouped by day of the week.
                     </p>
-                    {d.moodItems.length > 0 ? (
-                        <BarList
-                            items={d.moodItems}
-                            unit="%"
-                            scaleMax={100}
-                        />
-                    ) : (
-                        <p className="chart-empty">
-                            Not enough check-ins yet.
-                        </p>
-                    )}
+                    <BarList items={d.weekdayItems} />
                 </section>
-            </>
+
+                <section className="insight-card">
+                    <p className="eyebrow">TIME OF DAY</p>
+                    <h2>Your peak window</h2>
+                    <p className="chart-sub">
+                        When your completed moves actually happen.
+                    </p>
+                    <BarList items={d.timeItems} />
+                </section>
+            </div>
         );
     }
 

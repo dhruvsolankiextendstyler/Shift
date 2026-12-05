@@ -118,7 +118,6 @@ const TIME_BUCKETS = [
     { label: "Evening", test: (h) => h >= 17 && h < 21 },
     { label: "Night", test: (h) => h >= 21 || h < 5 }
 ];
-const MOOD_ORDER = ["low", "okay", "good", "great", "angry", "overwhelmed"];
 
 // Pure Insights analytics calculation. Separates SHIFT-recommended action
 // metrics (completion rate, skips, feedback) from manually logged completions,
@@ -249,20 +248,6 @@ export function computeInsightsData({
         value: bucketCounts[i]
     }));
 
-    // Mood -> completion rate (SHIFT sessions only)
-    const moodTotals = {};
-    shiftActions.forEach((a) => {
-        const m = a.sessionId?.mood;
-        if (!m) return;
-        if (!moodTotals[m]) moodTotals[m] = { total: 0, done: 0 };
-        moodTotals[m].total++;
-        if (a.status === "completed") moodTotals[m].done++;
-    });
-    const moodItems = MOOD_ORDER.filter((m) => moodTotals[m]).map((m) => ({
-        label: m,
-        value: Math.round((moodTotals[m].done / moodTotals[m].total) * 100)
-    }));
-
     // Category-wise streaks (all completed actions)
     const catDays = {};
     actions.forEach((a) => {
@@ -373,7 +358,6 @@ export function computeInsightsData({
         untouched,
         weekdayItems,
         timeItems,
-        moodItems,
         categoryStreaks,
         overallStreak,
         trendPoints,
