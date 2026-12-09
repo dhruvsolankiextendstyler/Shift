@@ -111,6 +111,11 @@ a,
     -webkit-touch-callout: none;
 }
 
+html,
+body {
+    overscroll-behavior-y: none;
+}
+
 body {
     margin: 0;
     font-family: var(--font);
@@ -135,6 +140,7 @@ a {
 
 .app {
     min-height: 100vh;
+    overscroll-behavior-y: none;
 }
 
 /* ============================================================
@@ -1414,6 +1420,7 @@ select:focus-visible {
     min-height: 80px;
     resize: vertical;
     line-height: 1.45;
+    overscroll-behavior-y: contain;
 }
 
 .input-group input:hover,
@@ -1556,6 +1563,7 @@ select:focus-visible {
     padding: 6px;
     max-height: 220px;
     overflow-y: auto;
+    overscroll-behavior-y: contain;
     list-style: none;
     background: var(--surface-raised);
     border: 1px solid var(--border-strong);
@@ -2918,6 +2926,7 @@ button.heat-cell.is-selected {
     width: 100%;
     max-height: 75vh;
     overflow-y: auto;
+    overscroll-behavior-y: contain;
 }
 
 .history-note-modal-head {
@@ -3438,6 +3447,7 @@ button.heat-cell.is-selected {
     height: 100vh;
     height: 100dvh;
     overflow: hidden;
+    overscroll-behavior-y: none;
     position: relative;
 }
 
@@ -3609,6 +3619,7 @@ button.heat-cell.is-selected {
     min-width: 0;
     height: 100%;
     overflow-y: auto;
+    overscroll-behavior-y: contain;
     -webkit-overflow-scrolling: touch;
     padding: calc(74px + env(safe-area-inset-top)) 16px calc(96px + env(safe-area-inset-bottom));
 }
@@ -4026,6 +4037,7 @@ button.heat-cell.is-selected {
     backdrop-filter: blur(3px);
     display: flex;
     z-index: 1000;
+    overscroll-behavior: contain;
     animation: fade-in var(--dur) var(--ease-out) both;
 }
 
@@ -4040,6 +4052,7 @@ button.heat-cell.is-selected {
     max-height: calc(100vh - 48px);
     max-height: calc(100dvh - 48px);
     overflow-y: auto;
+    overscroll-behavior-y: contain;
     background: var(--surface-raised);
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-lg);
@@ -4226,6 +4239,7 @@ button.heat-cell.is-selected {
     max-width: 720px;
     background: var(--bg);
     display: flex;
+    overscroll-behavior-y: contain;
     animation: sheet-up 0.34s var(--ease-out) both;
 }
 
@@ -4325,6 +4339,7 @@ button.heat-cell.is-selected {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
+    overscroll-behavior-y: contain;
     -webkit-overflow-scrolling: touch;
     padding: var(--space-2) var(--space-4) var(--space-4);
 }
@@ -4435,6 +4450,7 @@ button.heat-cell.is-selected {
 .vocab-body {
     max-height: 60vh;
     overflow-y: auto;
+    overscroll-behavior-y: contain;
 }
 
 .vocab-word {
@@ -5500,6 +5516,7 @@ button.heat-cell.is-selected {
     width: 100%;
     max-height: 80vh;
     overflow-y: auto;
+    overscroll-behavior-y: contain;
 }
 
 .saved-detail-top {

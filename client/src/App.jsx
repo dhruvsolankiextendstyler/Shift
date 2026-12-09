@@ -34,6 +34,7 @@ import ToolsMenu from "./components/ToolsMenu";
 import OfflineIndicator from "./components/OfflineIndicator";
 import { useSocialNotifications } from "./hooks/useSocialNotifications";
 import { clearSocialCache } from "./services/social";
+import { installPullToRefreshGuard } from "./services/preventPullToRefresh";
 
 function AppShell() {
     const { user, loading, logout: rawLogout } = useAuth();
@@ -355,6 +356,8 @@ function NotFound() {
 }
 
 function App() {
+    useEffect(() => installPullToRefreshGuard(), []);
+
     return (
         <ToastProvider>
             <AuthProvider>
